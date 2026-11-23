@@ -241,7 +241,8 @@ står valget mellem at forbedre skibet og at spare op til drevet.
 
 **De fire småting fra v4's slutreview** (PR #8, "Known, left open"): cruise-ankomstens automatiske
 mål vælger en is-sten uanset strålens valg; musen tages ikke igen, når ressourceskærmen lukkes; Δv i
-HUD'en står stille bag arket; en `W`, der holdes hen over skærmen, kræver et nyt tryk. Dertil skal
+HUD'en står stille bag arket; en `W`, der holdes hen over skærmen, kræver et nyt tryk. DESIGN-1 retter de
+tre første og lader den fjerde stå, med begrundelse. Dertil skal
 D54's åbne punkt om et nyere WAL-snapshot i et ældre build afgøres, før format 3 skrives.
 
 Hver delplan får sit eget design (`DESIGN-n-….md`) og sin egen plan, som i v4, og udføres med GS-TDD.
