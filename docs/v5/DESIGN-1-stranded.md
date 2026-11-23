@@ -197,7 +197,7 @@ RESOURCES                                   HOLD 3 600 / 8 000 KG
 HOLD                 BEAM   BUILD
 ▸ ICE      1 000 KG   ◉     REFINE        ICE → PROPELLANT       ▸ READY
   RARE         0 KG         REPAIR        600 METAL + 400 SIL    TANK UNDAMAGED
-  METAL    1 800 KG         FRAME         400 METAL              ▸ READY
+  METAL    1 800 KG         FRAME         400 METAL              PRINTER BUSY
   SILICATE   400 KG         CIRCUIT       300 SIL + 20 RARE      NEED RARE
 PARTS                       COIL          300 METAL + 40 RARE    NEED RARE
   FRAME        1            CARGO BAY     3 FRAME                NEED FRAME
@@ -213,7 +213,9 @@ PRINTER 1  FRAME  62 %
   den intet (de har stadig `U` og `N` i flyvning). `O` og `Shift+O` virker på HOLD og PARTS.
 - **Ingen ny flyvetast [Claude]:** et byg startes kun på skærmen. Alle bogstaver er optaget.
 - Listen kan blive længere end arket; bygherren vælger, hvordan den ruller.
-- Statusteksterne kommer fra samme regel som printerens afvisninger.
+- Statusteksterne kommer fra samme regel som printerens afvisninger. Reglen spørger i rækkefølgen
+  loft → pris → plads → printer, så en række siger, hvad der mangler, før den siger `PRINTER BUSY`.
+- I `OUT OF RANGE — n LY` er `n` drevets rækkevidde; afstanden til målet står allerede i panelet.
 
 ### 5.7 HUD
 
