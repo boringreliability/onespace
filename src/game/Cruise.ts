@@ -66,6 +66,7 @@ import { FIELD_RADIUS_KM } from '@/gen/belt';
 import type { Belt } from '@/game/Belt';
 import { beltFieldName, beltTargetName } from '@/game/Belt';
 import { announceAction, applyAction, canAfford, cruiseSpoolKg } from '@/ship/travelCost'; // [v4-fuel]
+import { PRICE_REFERENCE_KG } from '@/ship/propellant'; // [v5] prices follow the reference, not the tank
 
 /** [v4-fuel] A long cruise leg is announced (`propellant:action`) at most this often, s. */
 const LEG_ANNOUNCE_S = 1;
@@ -497,7 +498,7 @@ export class Cruise implements GameModule {
         if (!leg.ok || this.legAge >= LEG_ANNOUNCE_S) this.flushLeg();
       }
       // Refuse to spool what cannot be paid for.
-      if (this.wanted && this.drive.phase === 'idle' && !canAfford(tank, cruiseSpoolKg(tank.baseCapacityKg))) {
+      if (this.wanted && this.drive.phase === 'idle' && !canAfford(tank, cruiseSpoolKg(PRICE_REFERENCE_KG))) {
         this.wanted = false;
         if (ctx.elapsed - this.refusedAt > 3) {
           this.refusedAt = ctx.elapsed;

@@ -59,7 +59,7 @@ import type { Save } from '@/save/schema';
 import { STORE_TIMEOUT_MS, withTimeout, type SaveStore } from '@/save/store';
 import type { Wal } from '@/save/wal';
 import type { WriterLock } from '@/save/writerLock';
-import { START_FILL, type Propellant } from '@/ship/propellant';
+import { OPENING_TANK_KG, type Propellant } from '@/ship/propellant';
 import { AUTOSAVE_INTERVAL_S, shouldAutosave, type SaveReason } from './saveTriggers';
 
 export const SAVED_TEXT = 'SAVED';
@@ -258,7 +258,7 @@ export class SaveGame implements GameModule {
     const tank = this.world.universe.flight.propellant;
     if (tank) {
       this.syncBaseline(false);
-      journal.settleThrust(tank.massKg, tank.baseCapacityKg * START_FILL);
+      journal.settleThrust(tank.massKg, OPENING_TANK_KG);
     }
     const entry = journal.noteEmergency(used);
     let ok = entry !== null;

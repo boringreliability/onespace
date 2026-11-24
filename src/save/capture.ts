@@ -28,7 +28,7 @@ import type { Universe } from '@/game/Universe';
 import type { WorldState } from '@/game/worldState';
 import { circularOrbitState, progradeAttitude, starRadiusKm } from '@/game/recovery';
 import type { Resource } from '@/gen/belt';
-import { START_FILL } from '@/ship/propellant';
+import { OPENING_TANK_KG } from '@/ship/propellant';
 import { compactEntries, MAX_ACTIONS, type ActionJournal } from './actionJournal';
 import { CURRENT_FORMAT, ResourceSchema, type Save } from './schema';
 
@@ -236,7 +236,7 @@ export function buildSave(w: SaveWorld, prev: Save | null): Save {
 
   // The books: announce cruise's pending leg, then book what is left as thrust.
   w.cruise?.flushLeg();
-  w.journal.settleThrust(tank ? tank.massKg : null, tank ? tank.baseCapacityKg * START_FILL : 0);
+  w.journal.settleThrust(tank ? tank.massKg : null, tank ? OPENING_TANK_KG : 0);
   const actions = compactEntries([...(prev?.actions ?? []), ...w.journal.drain()], MAX_ACTIONS);
 
   const universeId = `${u.galaxy.id}:v1`;

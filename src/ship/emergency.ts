@@ -3,12 +3,13 @@
  *
  * Pure. Three ways out of an empty tank, all paid for:
  * - cannibalize cargo ([v4-mining]): burn the whole hold (≥ 1 000 kg) for
- *   +3 % of BASE capacity; the rule lives with the hold (ship/cargo.ts,
+ *   +3 % of the price reference; the rule lives with the hold (ship/cargo.ts,
  *   `cannibalize-cargo`), and the menu offers it first.
  * - cannibalize: strip part of the tank for a little propellant — +3 % of
- *   BASE capacity, for a permanent loss of 0.08 · 1.5^timesUsed of BASE
- *   capacity. Refused when the capacity left cannot carry the loss.
- * - beacon: recovered to a safe orbit with 5 % of the CURRENT capacity;
+ *   the price reference, for a permanent loss of 0.08 · 1.5^timesUsed of BASE
+ *   capacity (the loss works on this tank, DESIGN-1 §5.2). Refused when the capacity left cannot carry the loss.
+ * - beacon: recovered to a safe orbit with 5 % of the price reference, less
+ *   the tank's loss fraction;
  *   `payBeacon` also jettisons the whole hold and writes a BEACON RECOVERY
  *   logbook note (shared by the emergency menu and a paid RETURN TO ORBIT).
  *
@@ -16,7 +17,7 @@
  */
 
 import { applyCargoAction, type Cargo } from './cargo';
-import type { Propellant } from './propellant';
+import { PRICE_REFERENCE_KG, type Propellant } from './propellant';
 import { applyAction, type ActionResult } from './travelCost';
 import type { GameEvents } from '@/core/EventBus';
 
@@ -28,13 +29,13 @@ import type { GameEvents } from '@/core/EventBus';
  */
 export type CriticalHook = (used: GameEvents['emergency:used']) => void;
 
-/** Propellant gained by cannibalizing, fraction of BASE capacity. */
+/** Propellant gained by cannibalizing, fraction of the price reference (PRICE_REFERENCE_KG). */
 export const CANNIBALIZE_GAIN_FRAC = 0.03;
 /** First cannibalization's permanent loss, fraction of BASE capacity. */
 const LOSS_FIRST = 0.08;
 /** Each further cannibalization costs this much more than the last. */
 const LOSS_GROWTH = 1.5;
-/** The beacon leaves the tank at this fraction of CURRENT capacity. */
+/** The beacon leaves the tank at this fraction of the price reference, less the tank's loss. */
 export const BEACON_FILL_FRAC = 0.05;
 
 /** What the one gate reads (R16): the keys and the NAV ADVISORY line both ask it. */
@@ -82,7 +83,7 @@ export function cannibalizeYield(
   const lossFrac = cannibalizeLossFrac(timesUsed);
   const remaining = 1 - p.capacityLossFrac;
   if (!(remaining > lossFrac)) return null;
-  return { gainKg: CANNIBALIZE_GAIN_FRAC * p.baseCapacityKg, lossFrac };
+  return { gainKg: CANNIBALIZE_GAIN_FRAC * PRICE_REFERENCE_KG, lossFrac };
 }
 
 /**
@@ -100,10 +101,14 @@ export function applyCannibalize(p: Propellant, timesUsed: number): ActionResult
   return { ok: true, kg: 0 };
 }
 
-/** The beacon's fill: the tank is SET to 5 % of current capacity (not topped up). */
+/**
+ * The beacon's fill: the tank is SET (not topped up) to 5 % of the price
+ * reference, less the tank's loss — for a 20 000 kg tank, 5 % of its current
+ * capacity, as before [v5].
+ */
 export function applyBeacon(p: Propellant): ActionResult {
   p.consume(p.massKg);
-  p.add(BEACON_FILL_FRAC * p.capacityKg);
+  p.add(BEACON_FILL_FRAC * PRICE_REFERENCE_KG * (1 - p.capacityLossFrac));
   return { ok: true, kg: 0 };
 }
 

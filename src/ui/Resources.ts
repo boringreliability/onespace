@@ -32,7 +32,8 @@ import type { Resource } from '@/gen/belt';
 import type { ActionState, MiningKind } from '@/game/Mining';
 import { OCCUPIED_TEXT, formatKg } from '@/game/miningRules';
 import { registerShot } from '@/game/Shots';
-import { CARGO_CAPACITY_KG, applyCargoAction, type Cargo } from '@/ship/cargo';
+import { applyCargoAction, type Cargo } from '@/ship/cargo';
+import { DEFAULT_SHIP_STATS } from '@/ship/shipStats';
 import type { Propellant } from '@/ship/propellant';
 import {
   RESOURCE_ORDER,
@@ -451,7 +452,7 @@ export function registerResourcesShots(screen: Resources): void {
     apply() {
       screen.showShot({
         cargo: EMPTY_HOLD,
-        capacityKg: CARGO_CAPACITY_KG,
+        capacityKg: DEFAULT_SHIP_STATS.cargoCapacityKg,
         selected: 'ice',
         beam: 'ice',
         refine: blocked('nothing-to-refine'),
@@ -468,7 +469,7 @@ export function registerResourcesShots(screen: Resources): void {
     apply() {
       screen.showShot({
         cargo: { ice: 5_000, rare: 250, metal: 1_000, silicate: 1_750 },
-        capacityKg: CARGO_CAPACITY_KG,
+        capacityKg: DEFAULT_SHIP_STATS.cargoCapacityKg,
         selected: 'metal',
         beam: 'rare',
         // What Mining.status says for this hold beside a part-full, undamaged
