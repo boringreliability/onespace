@@ -4,9 +4,12 @@
  *
  * The count is the only state; `stats` is derived from it on every change.
  * `onChange` hears every change, so whoever owns the hold and the tank can
- * set their capacities on the same call (Universe does).
+ * set their capacities on the same call (Universe does). [v5] It also keeps
+ * which printable recipes the ship knows (§5.4); that is not a number, so it
+ * never calls onChange.
  */
 
+import { PRINT_IDS, recipe, type PrintId } from './recipes';
 import { NOTHING_INSTALLED, THING_IDS, shipStats, type Installed, type ShipStats, type ThingId } from './shipStats';
 
 /** What a save keeps of the ship's fit. */
@@ -35,10 +38,14 @@ function isThingId(v: unknown): v is ThingId {
   return (THING_IDS as readonly unknown[]).includes(v);
 }
 
+/** What a new ship knows: the table's knownFromStart, in table order. */
+const KNOWN_FROM_START: readonly PrintId[] = Object.freeze(PRINT_IDS.filter((id) => recipe(id).knownFromStart));
+
 export class ShipState {
   private _installed: Installed = NOTHING_INSTALLED;
   private _inheritedDrive = false;
   private _stats: ShipStats = shipStats(NOTHING_INSTALLED, false);
+  private _known: readonly PrintId[] = KNOWN_FROM_START;
 
   constructor(private readonly onChange?: (s: ShipStats) => void) {}
 
@@ -53,6 +60,25 @@ export class ShipState {
 
   get stats(): ShipStats {
     return this._stats;
+  }
+
+  /** The printable recipes the ship knows, in table order. Frozen. */
+  get known(): readonly PrintId[] {
+    return this._known;
+  }
+
+  knows(id: PrintId): boolean {
+    return this._known.includes(id);
+  }
+
+  /**
+   * Put the saved known recipes back, replacing what was known. Only print
+   * ids survive, once each, in table order; not an array → knows nothing.
+   * Never calls onChange: the ship's numbers did not change.
+   */
+  restoreKnown(ids: readonly unknown[]): void {
+    const src: readonly unknown[] = Array.isArray(ids) ? ids : [];
+    this._known = Object.freeze(PRINT_IDS.filter((id) => src.includes(id)));
   }
 
   /** One more of `thing`. An id that is not a thing changes nothing. */
