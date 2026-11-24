@@ -9,12 +9,13 @@
 
 import { bus } from '@/core/EventBus';
 import type { Resource } from '@/gen/belt';
-import type { Propellant } from './propellant';
+import { PRICE_REFERENCE_KG, type Propellant } from './propellant';
+import { BASE_CARGO_CAPACITY_KG } from './shipStats';
 
 export type { Resource } from '@/gen/belt';
 
-/** Hold capacity of the probe, kg. */
-export const CARGO_CAPACITY_KG = 8_000;
+/** Hold capacity of the standard probe, kg (the ship's fit adds to it: shipStats). */
+export const CARGO_CAPACITY_KG = BASE_CARGO_CAPACITY_KG;
 /** Fuel kg per kg of ice refined. */
 export const REFINE_ICE_TO_FUEL = 0.8;
 /** Materials one repair consumes, kg. */
@@ -26,7 +27,7 @@ export const REPAIR_RESTORE_FRAC = 0.04;
 export const JETTISON_STEP_KG = 250;
 /** Least cargo worth burning for propellant, kg. */
 export const CANNIBALIZE_CARGO_MIN_KG = 1_000;
-/** Cargo cannibalization gives this share of the tank's BASE capacity. */
+/** Cargo cannibalization gives this share of the price reference (PRICE_REFERENCE_KG). */
 const CANNIBALIZE_CARGO_FRAC = 0.03;
 
 /** Below this many kg a hold counts as full, and a hold of ice as empty. */
@@ -54,11 +55,26 @@ function take(c: Cargo, r: Resource, kg: number): void {
 }
 
 export class Cargo {
-  readonly capacityKg: number;
+  private capKg: number;
 
   constructor(capacityKg: number) {
-    this.capacityKg = Number.isFinite(capacityKg) && capacityKg > 0 ? capacityKg : 0;
+    this.capKg = Number.isFinite(capacityKg) && capacityKg > 0 ? capacityKg : 0;
     contents.set(this, { ice: 0, metal: 0, silicate: 0, rare: 0 });
+  }
+
+  /** The hold's size, kg. Set by the ship's fit (setCapacity). */
+  get capacityKg(): number {
+    return this.capKg;
+  }
+
+  /**
+   * [v5] Resize the hold. The contents are never touched: a hold that shrinks
+   * below what it carries is simply full (freeKg 0) until it is emptied. A
+   * size that is not finite and > 0 is ignored.
+   */
+  setCapacity(kg: number): void {
+    if (!(Number.isFinite(kg) && kg > 0)) return;
+    this.capKg = kg;
   }
 
   kg(r: Resource): number {
@@ -212,7 +228,8 @@ function run(cargo: Cargo, tank: Propellant | null, a: CargoAction): CargoResult
       if (!tank.empty) return refuse('not-empty');
       if (tank.capacityKg < EPS_KG) return refuse('tank-full');
       // Emergency: the whole hold burns even if the (damaged) tank takes less.
-      const fuel = tank.add(CANNIBALIZE_CARGO_FRAC * tank.baseCapacityKg);
+      // [v5] The gain follows the fixed reference, not this tank's size (DESIGN-1 §5.2).
+      const fuel = tank.add(CANNIBALIZE_CARGO_FRAC * PRICE_REFERENCE_KG);
       for (const r of RESOURCES) take(cargo, r, cargo.kg(r));
       return result(true, { kgOut: total, fuelKg: fuel });
     }
