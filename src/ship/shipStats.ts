@@ -29,6 +29,8 @@ export const NOTHING_INSTALLED: Installed = Object.freeze({
 
 /** The standard ship's hold, kg. */
 export const BASE_CARGO_CAPACITY_KG = 8_000;
+/** The standard ship's printers. */
+export const BASE_PRINTERS = 1;
 /** The standard ship's extraction rate, kg/s. */
 export const BASE_MINE_RATE_KG_S = 150;
 /** Hold added by one CARGO BAY, kg. */
@@ -54,20 +56,20 @@ export interface ShipStats {
 /**
  * The ship's numbers: the standard ship plus the sum of what is installed.
  * An inherited drive and a built one: the range is the larger (the inherited
- * one reaches the whole chart).
+ * one reaches the whole chart). Frozen: no holder can write to it.
  */
 export function shipStats(installed: Installed, inheritedDrive: boolean): ShipStats {
   const built = installed['jump-drive'] > 0;
   const range = Math.max(inheritedDrive ? INHERITED_JUMP_RANGE_LY : 0, built ? JUMP_DRIVE_RANGE_LY : 0);
-  return {
+  return Object.freeze({
     tankBaseCapacityKg: PROBE_TANK_CAPACITY_KG + TANK_SECTION_KG * installed['tank-section'],
     cargoCapacityKg: BASE_CARGO_CAPACITY_KG + CARGO_BAY_KG * installed['cargo-bay'],
     mineRateKgS: BASE_MINE_RATE_KG_S + BEAM_EMITTER_KG_S * installed['beam-emitter'],
-    printers: 1 + installed.printer,
+    printers: BASE_PRINTERS + installed.printer,
     hasJumpDrive: inheritedDrive || built,
     jumpRangeLy: range,
-  };
+  });
 }
 
 /** Today's ship: nothing installed, no inherited drive. */
-export const DEFAULT_SHIP_STATS: ShipStats = Object.freeze(shipStats(NOTHING_INSTALLED, false));
+export const DEFAULT_SHIP_STATS: ShipStats = shipStats(NOTHING_INSTALLED, false);

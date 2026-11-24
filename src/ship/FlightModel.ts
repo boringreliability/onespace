@@ -551,7 +551,8 @@ export class FlightModel {
   /**
    * The tank thrust draws on, or null. Null is v3: no mass response, no
    * consumption, the step bit-for-bit unchanged (R3). Set via
-   * `attachPropellant`; the tank itself is only changed through consume().
+   * `attachPropellant`; here the tank is only changed through consume() (its
+   * size is set by the ship's fit, through setBaseCapacity).
    */
   private _propellant: Propellant | null = null;
   /** Effective exhaust velocity of the attached tank, km/s. */

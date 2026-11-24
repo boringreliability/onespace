@@ -15,9 +15,9 @@ export interface ShipFit {
   readonly inheritedDrive: boolean;
 }
 
-/** An integer ≥ 0, else 0. Strings, NaN, ±Infinity, fractions and negatives all collapse to 0. */
+/** An integer ≥ 0, else 0. Strings, NaN, ±Infinity, fractions and negatives all collapse to 0; −0 to 0. */
 function count(v: unknown): number {
-  return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0;
+  return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : 0;
 }
 
 /** Only the five ids, each read as an own property: nothing else gets through (whitelist). */

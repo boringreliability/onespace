@@ -4,7 +4,8 @@
  * Pure: no three.js. The hold changes only through `applyCargoAction` (and the
  * sanitizing `restore`); `applyCargoAction` announces `cargo:action` exactly
  * once per call, refusals included. The tank is touched only through
- * Propellant.consume/add/capacityLossFrac.
+ * Propellant.consume/add/capacityLossFrac (its size is set by the ship's fit,
+ * through setBaseCapacity).
  */
 
 import { bus } from '@/core/EventBus';

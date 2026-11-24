@@ -31,6 +31,7 @@ import { actionRow, speedTone, type ActionRow } from '@/ui/actionRows'; // [v4-m
 import type { HudBlocks } from '@/ui/hudBlocks'; // [v4-resources] plan 6 task 4 review fix (I-1)
 import { MINING_KEYS } from '@/core/Input';
 import type { Resource } from '@/gen/belt';
+import { DEFAULT_SHIP_STATS } from '@/ship/shipStats';
 import { createLadderFade, stepLadderFade } from '@/ui/ladderFade';
 import {
   TAPE_PX_PER_DECADE,
@@ -2163,7 +2164,7 @@ function registerActionShots(hud: Hud): void {
   const fillHold = (kg: readonly [number, number, number, number]): void => {
     cargo.count = 0;
     cargo.totalKg = 0;
-    cargo.capacityKg = 8000;
+    cargo.capacityKg = DEFAULT_SHIP_STATS.cargoCapacityKg;
     const order: readonly Resource[] = ['ice', 'metal', 'silicate', 'rare'];
     for (let i = 0; i < 4; i++) {
       if (!(kg[i]! > 0)) continue;

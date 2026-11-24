@@ -7,7 +7,8 @@
  *   `cannibalize-cargo`), and the menu offers it first.
  * - cannibalize: strip part of the tank for a little propellant — +3 % of
  *   the price reference, for a permanent loss of 0.08 · 1.5^timesUsed of BASE
- *   capacity (the loss works on this tank, DESIGN-1 §5.2). Refused when the capacity left cannot carry the loss.
+ *   capacity (the loss works on this tank, DESIGN-1 §5.2). Refused when the
+ *   capacity left cannot carry the loss.
  * - beacon: recovered to a safe orbit with 5 % of the price reference, less
  *   the tank's loss fraction;
  *   `payBeacon` also jettisons the whole hold and writes a BEACON RECOVERY
@@ -108,7 +109,8 @@ export function applyCannibalize(p: Propellant, timesUsed: number): ActionResult
  */
 export function applyBeacon(p: Propellant): ActionResult {
   p.consume(p.massKg);
-  p.add(BEACON_FILL_FRAC * PRICE_REFERENCE_KG * (1 - p.capacityLossFrac));
+  // Grouped as before the price reference, so a 20 000 kg tank's fill is bit for bit the same.
+  p.add(BEACON_FILL_FRAC * (PRICE_REFERENCE_KG * (1 - p.capacityLossFrac)));
   return { ok: true, kg: 0 };
 }
 
