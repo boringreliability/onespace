@@ -588,11 +588,19 @@ export class FlightModel {
     return this._thrustStarved;
   }
 
+  /**
+   * [v5] Called with every tank attached (never with null), before
+   * `attachPropellant` returns. The ship's fit sizes the tank here (Universe),
+   * so a save restored straight after attaching clamps to the right tank.
+   */
+  onAttachPropellant: ((p: Propellant) => void) | null = null;
+
   /** Attach a tank (or detach with `null`) and its exhaust velocity, km/s. */
   attachPropellant(p: Propellant | null, exhaustKmS: number): void {
     this._propellant = p;
     this.exhaustKmS = Number.isFinite(exhaustKmS) && exhaustKmS > 0 ? exhaustKmS : 0;
     this._thrustStarved = false;
+    if (p !== null) this.onAttachPropellant?.(p);
   }
   // --- end [v4-fuel] -----------------------------------------------------------
 

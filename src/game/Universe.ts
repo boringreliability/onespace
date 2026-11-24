@@ -63,6 +63,8 @@ import {
 } from '@/ship/FlightModel';
 import { EXHAUST_VELOCITY_KMS, PROBE_TANK_CAPACITY_KG, Propellant, START_FILL } from '@/ship/propellant'; // [v4-fuel]
 import { CARGO_CAPACITY_KG, Cargo } from '@/ship/cargo'; // [v4-mining]
+import { ShipState } from '@/ship/ShipState'; // [v5]
+import type { ShipStats } from '@/ship/shipStats'; // [v5]
 
 /**
  * Orbits run at 1:1 with the ship.
@@ -196,6 +198,13 @@ export class Universe implements GameModule {
   /** [v4-mining] The probe's hold. Its mass is handed to the flight model every update. */
   readonly cargo = new Cargo(CARGO_CAPACITY_KG);
 
+  /**
+   * [v5] What is installed, and the numbers that follow (DESIGN-1 §5.2). Every
+   * change sizes the hold and the tank on the same call; a tank attached later
+   * is sized as it is attached (FlightModel.onAttachPropellant).
+   */
+  readonly ship = new ShipState((s) => this.fitShip(s));
+
   /** Simulated orbital time in seconds. Advances at ORBIT_TIME_SCALE. */
   private orbitTime = 0;
   /** Play time: simulated seconds spent in flight. Never reset by a system change. */
@@ -295,9 +304,17 @@ export class Universe implements GameModule {
 
   constructor(private readonly options: UniverseOptions = {}) {
     this.seed = options.seed ?? DEFAULT_UNIVERSE_SEED;
+    // [v5] Every tank the ship carries has the fit's base capacity, from the moment it is attached.
+    this.flight.onAttachPropellant = (p) => p.setBaseCapacity(this.ship.stats.tankBaseCapacityKg);
     // [v4-fuel] The probe carries its tank, opening at START_FILL [v4-mining]:
     // the belt is where the rest comes from.
     this.flight.attachPropellant(new Propellant(PROBE_TANK_CAPACITY_KG, START_FILL), EXHAUST_VELOCITY_KMS);
+  }
+
+  /** [v5] The fit changed: the hold and the tank (if one is attached) take its sizes now. */
+  private fitShip(s: ShipStats): void {
+    this.cargo.setCapacity(s.cargoCapacityKg);
+    this.flight.propellant?.setBaseCapacity(s.tankBaseCapacityKg);
   }
 
   // -------------------------------------------------------------------------
