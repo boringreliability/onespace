@@ -32,6 +32,8 @@ import {
 } from '@/gen/types';
 import { generateGalaxy, sampleSystemsNear, type StarSystemStub } from '@/gen/galaxy';
 import { shotOwnsScene } from '@/game/Shots';
+import { modes } from '@/core/Modes';
+import { playAdvance } from '@/game/playClock';
 import { generateSystem } from '@/gen/system';
 import { orbitalPosition, orbitalVelocity } from '@/gen/orbit';
 
@@ -196,6 +198,8 @@ export class Universe implements GameModule {
 
   /** Simulated orbital time in seconds. Advances at ORBIT_TIME_SCALE. */
   private orbitTime = 0;
+  /** Play time: simulated seconds spent in flight. Never reset by a system change. */
+  private playTime = 0;
 
   /**
    * The clock every body's position is a function of. The local chart needs it
@@ -203,6 +207,15 @@ export class Universe implements GameModule {
    */
   get orbitSeconds(): number {
     return this.orbitTime;
+  }
+
+  /** Continuous play time in simulated seconds; see game/playClock.ts. */
+  get playSeconds(): number {
+    return this.playTime;
+  }
+
+  setPlaySeconds(s: number): void {
+    this.playTime = Number.isFinite(s) && s >= 0 ? s : 0;
   }
 
   /**
@@ -688,6 +701,7 @@ export class Universe implements GameModule {
 
     simSlices(dt, this.simRate, this.slices);
     this.simulatedSeconds = this.slices.count * this.slices.slice;
+    this.playTime += playAdvance(modes.base, this.simulatedSeconds);
     for (let i = 0; i < this.slices.count; i++) {
       const h = this.slices.slice;
       // [v4-mining] Guidance runs at the START of its slice: the world (orbit
