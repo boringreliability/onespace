@@ -27,13 +27,12 @@
  * 1 CIRCUIT, cap 2; PRINTER 4 FRAME + 2 CIRCUIT + 1 COIL, cap 1; JUMP DRIVE
  * 6 FRAME + 4 COIL + 4 CIRCUIT, cap 1), never read from the table.
  *
- * OPEN POINT A (see the phase A report): with the brief's `hold` (only
- * `freeKg`), a part's price weighs exactly what the part weighs, so "no room
- * after the payment" can never be true unless the parts already in a printer
- * are counted. The two tests that need a `hold-full` answer are in their own
- * describe block, written for that reading, so the owner can drop or keep them
- * without touching the rest. Every other test here gives the same answer under
- * either reading.
+ * hold-full at start: a part's price weighs exactly what the part weighs, so
+ * with today's numbers a real hold always has room after the payment (the
+ * plan says so: unreachable with the provisional numbers). The rule is still
+ * there for the day the numbers change, and it is pinned with a hold that
+ * reports less room than the payment frees. A part already in a printer does
+ * NOT reserve room: a finished part that does not fit waits in its printer.
  *
  * The module does not exist yet: it is loaded by a path the type checker does
  * not follow, and every test first asserts the export it needs.
@@ -319,18 +318,34 @@ describe('buildRefusal: the order, one test per neighbouring pair', () => {
   });
 });
 
-describe('OPEN POINT A — hold-full counts the parts already in a printer (drop this block if the owner reads it otherwise)', () => {
-  it("Given two printers, a FRAME building in one, 400 kg metal and 0 kg free, When FRAME is asked, Then { reason: 'hold-full' }: after the payment there are 400 kg free, and the FRAME in the printer needs them", () => {
-    expect(refusal(input('frame', { printers: 2, building: ['frame'], hold: hold({ metal: 400, ice: 7_200 }, {}, 0) }))).toEqual({
-      reason: 'hold-full',
-    });
+describe('buildRefusal: hold-full — the part has no room after the payment', () => {
+  it("Given 400 kg metal and a hold that reports 100 kg less room than it holds (−100 kg free), When FRAME is asked, Then { reason: 'hold-full' }: the payment frees 400 kg, 300 are left, the FRAME weighs 400", () => {
+    expect(refusal(input('frame', { hold: hold({ metal: 400 }, {}, -100) }))).toEqual({ reason: 'hold-full' });
   });
 
-  it("Given ONE printer building a FRAME, 400 kg metal and 0 kg free, When FRAME is asked, Then { reason: 'hold-full' } (hold-full before printer-busy)", () => {
-    expect(refusal(input('frame', { printers: 1, building: ['frame'], hold: hold({ metal: 400, ice: 7_200 }, {}, 0) }))).toEqual({
-      reason: 'hold-full',
-    });
+  it("Given the same hold and the one printer busy, When FRAME is asked, Then { reason: 'hold-full' } (hold-full before printer-busy)", () => {
+    expect(refusal(input('frame', { building: ['coil'], hold: hold({ metal: 400 }, {}, -100) }))).toEqual({ reason: 'hold-full' });
   });
+
+  it("Given the same hold but only 399 kg metal, When FRAME is asked, Then { reason: 'need', item: 'metal' } (need before hold-full)", () => {
+    expect(refusal(input('frame', { hold: hold({ metal: 399 }, {}, -100) }))).toEqual({ reason: 'need', item: 'metal' });
+  });
+
+  it('Given the same hold and 3 FRAME, When CARGO BAY is asked, Then null: a thing is installed, not stowed', () => {
+    expect(refusal(input('cargo-bay', { hold: hold({}, { frame: 3 }, -100) }))).toBeNull();
+  });
+
+  it('Given two printers, a FRAME building in one, 400 kg metal and 0 kg free, When FRAME is asked, Then null: the part in the printer reserves no room (it waits if it does not fit)', () => {
+    expect(refusal(input('frame', { printers: 2, building: ['frame'], hold: hold({ metal: 400, ice: 7_200 }, {}, 0) }))).toBeNull();
+  });
+});
+
+describe('buildRefusal: an id that cannot be printed', () => {
+  for (const id of ['refine', 'repair', 'gold', '', '__proto__', 'constructor']) {
+    it(`Given every recipe known, When ${JSON.stringify(id)} is asked, Then { reason: 'unknown' } and nothing is thrown`, () => {
+      expect(refusal(input(id as PrintId))).toEqual({ reason: 'unknown' });
+    });
+  }
 });
 
 describe('buildRefusal is pure', () => {

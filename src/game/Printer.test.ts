@@ -621,3 +621,71 @@ describe('Printer: Review Focus 3 — jettison, cannibalization and the beacon l
     expect(r.cargo.parts('frame')).toBe(1);
   });
 });
+
+describe('Printer: an id that cannot be printed', () => {
+  for (const id of ['refine', 'repair', 'gold', '__proto__']) {
+    it(`Given a hold with everything aboard, When start(${JSON.stringify(id)}), Then it answers { reason: 'unknown' }, throws nothing, logs one warn line UNKNOWN RECIPE and takes nothing`, () => {
+      const r = rig({ raw: { ice: 500, metal: 2_000, silicate: 2_000, rare: 200 } });
+      const before = { raw: r.cargo.snapshot(), total: r.cargo.totalKg };
+      expect(r.printer.start(id as PrintId)).toEqual({ reason: 'unknown' });
+      expect(r.logs).toEqual([{ text: 'UNKNOWN RECIPE', tone: 'warn' }]);
+      expect({ raw: r.cargo.snapshot(), total: r.cargo.totalKg }).toEqual(before);
+      expect(r.builds).toHaveLength(0);
+      expect(r.paid()).toBe(0);
+      expect(r.view()).toEqual([{ slot: 0, recipe: null, progress: 0, waiting: false }]);
+    });
+
+    it(`Given the same hold, When refusal(${JSON.stringify(id)}) is asked, Then { reason: 'unknown' } and nothing is logged`, () => {
+      const r = rig({ raw: { metal: 2_000 } });
+      expect(r.printer.refusal(id as PrintId)).toEqual({ reason: 'unknown' });
+      expect(r.logs).toHaveLength(0);
+    });
+  }
+});
+
+describe('Printer: a ship with no hold attached', () => {
+  it("Given no hold, When start('frame'), Then { reason: 'need', item: 'metal' } — a missing hold is an empty one — and nothing is thrown", () => {
+    const r = rig({ noCargo: true });
+    expect(r.printer.start('frame')).toEqual({ reason: 'need', item: 'metal' });
+    expect(r.logs).toEqual([{ text: 'NEED METAL', tone: 'warn' }]);
+    expect(r.paid()).toBe(0);
+  });
+
+  it('Given no hold, When settle() and slots() are called, Then nothing is thrown and the slot is idle', () => {
+    const r = rig({ noCargo: true });
+    expect(() => r.at(1_000)).not.toThrow();
+    expect(r.view()).toEqual([{ slot: 0, recipe: null, progress: 0, waiting: false }]);
+  });
+});
+
+describe('Printer: what a listener sees when a thing is finished', () => {
+  it('Given a CARGO BAY building, When it finishes, Then whoever hears build:finished already sees it installed and the hold at 12 000 kg', () => {
+    const r = rig({ parts: { frame: 3 } });
+    expect(r.printer.start('cargo-bay')).toBeNull();
+    const seen: Array<{ installed: number; capacityKg: number }> = [];
+    offs.push(
+      anyBus.on('build:finished', () =>
+        seen.push({ installed: r.ship.installed['cargo-bay'], capacityKg: r.cargo.capacityKg }),
+      ),
+    );
+    r.at(180);
+    expect(seen).toEqual([{ installed: 1, capacityKg: 12_000 }]);
+  });
+});
+
+describe('Printer: a play clock that goes backwards', () => {
+  it('Given a FRAME 40 s in, When the clock is set back 1 000 s, Then progress stays within 0..1, nothing finishes, and the build still ends when the clock reaches its end', () => {
+    const r = rig({ raw: { metal: 400 }, at: 5_000 });
+    expect(r.printer.start('frame')).toBeNull();
+    r.at(5_040);
+    r.at(4_040);
+    const v = r.view()[0]!;
+    expect(v.recipe).toBe('frame');
+    expect(v.progress).toBeGreaterThanOrEqual(0);
+    expect(v.progress).toBeLessThanOrEqual(1);
+    expect(r.finished).toHaveLength(0);
+    expect(r.cargo.totalKg).toBe(0);
+    r.at(5_060);
+    expect(r.finished).toEqual([{ recipe: 'frame' }]);
+  });
+});
