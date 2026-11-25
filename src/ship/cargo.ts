@@ -5,16 +5,17 @@
  * `applyBuildAction` [v5] (and the sanitizing `restore`); each announces its
  * event (`cargo:action`, `build:action`) exactly once per call, refusals
  * included. [v5] Parts lie in the hold and weigh what they cost (DESIGN-1
- * §5.4): they count in totalKg / freeKg and leave with the whole hold. The tank is touched only through
- * Propellant.consume/add/capacityLossFrac (its size is set by the ship's fit,
- * through setBaseCapacity).
+ * §5.4): they count in totalKg / freeKg and leave with the whole hold. The
+ * tank is touched only through Propellant.consume/add/capacityLossFrac (its
+ * size is set by the ship's fit, through setBaseCapacity).
  */
 
 import { bus } from '@/core/EventBus';
 import type { Resource } from '@/gen/belt';
 import { PRICE_REFERENCE_KG, type Propellant } from './propellant';
-import { PART_IDS, PRINT_IDS, partWeightKg, priceOf, recipe, type PartId, type PrintId } from './recipes';
-import { BASE_CARGO_CAPACITY_KG } from './shipStats';
+import { firstMissing, isPartId, isPrintId } from './printRules';
+import { PART_IDS, partWeightKg, priceOf, recipe, type PartId, type PrintId } from './recipes';
+import { BASE_CARGO_CAPACITY_KG, wholeCount } from './shipStats';
 
 export type { Resource } from '@/gen/belt';
 
@@ -49,16 +50,6 @@ const contents = new WeakMap<Cargo, Record<Resource, number>>();
 /** [v5] The whole parts in the hold, by id. Same rule as `contents`. */
 const partsHeld = new WeakMap<Cargo, Record<PartId, number>>();
 
-function isPartId(v: unknown): v is PartId {
-  return (PART_IDS as readonly unknown[]).includes(v);
-}
-function isPrintId(v: unknown): v is PrintId {
-  return (PRINT_IDS as readonly unknown[]).includes(v);
-}
-/** A whole count ≥ 0, else 0 (Infinity, strings, booleans, halves, negatives). */
-function wholeCount(v: unknown): number {
-  return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : 0;
-}
 /** Everything out: every resource and every part. */
 function emptyHold(c: Cargo): void {
   for (const r of RESOURCES) take(c, r, c.kg(r));
@@ -322,10 +313,6 @@ function built(ok: boolean, p: Partial<BuildResult> = {}): BuildResult {
 }
 const refuseBuild = (reason: NonNullable<BuildResult['reason']>): BuildResult => built(false, { reason });
 
-function held(cargo: Cargo, item: Resource | PartId): number {
-  return isPartId(item) ? cargo.parts(item) : cargo.kg(item);
-}
-
 /**
  * The rules only: whether the recipe is known, its cap and a free printer
  * belong to the printer (Task 4). Refusals in one order: unknown, invalid,
@@ -338,8 +325,8 @@ function runBuild(cargo: Cargo, a: BuildAction): BuildResult {
     case 'build-start': {
       if (!isPrintId(a.recipe)) return refuseBuild('unknown');
       const cost = recipe(a.recipe).cost;
-      // The whole price or nothing.
-      for (const c of cost) if (held(cargo, c.item) < c.n) return refuseBuild('insufficient');
+      // The whole price or nothing; the very comparison buildRefusal makes (printRules).
+      if (firstMissing(cost, cargo) !== null) return refuseBuild('insufficient');
       const p = partsHeld.get(cargo)!;
       for (const c of cost) {
         if (isPartId(c.item)) p[c.item] -= c.n;

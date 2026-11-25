@@ -71,5 +71,14 @@ export function shipStats(installed: Installed, inheritedDrive: boolean): ShipSt
   });
 }
 
+/**
+ * An integer ≥ 0, else 0. Strings, NaN, ±Infinity, booleans, fractions and
+ * negatives all collapse to 0; −0 to 0. The one reading of a saved count
+ * (ShipState's installed things, cargo.ts's parts).
+ */
+export function wholeCount(v: unknown): number {
+  return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : 0;
+}
+
 /** Today's ship: nothing installed, no inherited drive. */
 export const DEFAULT_SHIP_STATS: ShipStats = shipStats(NOTHING_INSTALLED, false);

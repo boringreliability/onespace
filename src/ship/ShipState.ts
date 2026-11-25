@@ -10,7 +10,7 @@
  */
 
 import { PRINT_IDS, recipe, type PrintId } from './recipes';
-import { NOTHING_INSTALLED, THING_IDS, shipStats, type Installed, type ShipStats, type ThingId } from './shipStats';
+import { NOTHING_INSTALLED, THING_IDS, shipStats, wholeCount, type Installed, type ShipStats, type ThingId } from './shipStats';
 
 /** What a save keeps of the ship's fit. */
 export interface ShipFit {
@@ -18,17 +18,12 @@ export interface ShipFit {
   readonly inheritedDrive: boolean;
 }
 
-/** An integer ≥ 0, else 0. Strings, NaN, ±Infinity, fractions and negatives all collapse to 0; −0 to 0. */
-function count(v: unknown): number {
-  return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : 0;
-}
-
 /** Only the five ids, each read as an own property: nothing else gets through (whitelist). */
 function cleanInstalled(src: unknown): Installed {
   const out = { ...NOTHING_INSTALLED } as Record<ThingId, number>;
   if (typeof src === 'object' && src !== null) {
     for (const id of THING_IDS) {
-      if (Object.prototype.hasOwnProperty.call(src, id)) out[id] = count((src as Record<string, unknown>)[id]);
+      if (Object.prototype.hasOwnProperty.call(src, id)) out[id] = wholeCount((src as Record<string, unknown>)[id]);
     }
   }
   return Object.freeze(out);
