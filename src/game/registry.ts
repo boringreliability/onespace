@@ -65,6 +65,7 @@ import { Pause } from '@/ui/Pause';
 import { Hints } from '@/ui/Hints';
 import { Emergency } from '@/game/Emergency'; // [v4-fuel]
 import { Mining } from '@/game/Mining'; // [v4-mining]
+import { Printer } from '@/game/Printer'; // [v5] plan 1 task 4
 import type { Resource } from '@/gen/belt'; // [v4-resources] plan 6 task 2: the beam's choice in the save
 import { ActionFeed } from '@/game/ActionFeed'; // [v4-mining] plan 5
 import { Resources, registerResourcesShots } from '@/ui/Resources'; // [v4-resources] plan 6 task 4
@@ -567,6 +568,11 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   // Cruise and the emergency exit; its in-range flag drives the 'mine' hint.
   const mining = new Mining({ universe, belt, worldState, targeting, cruise, warp });
   await engine.add(mining);
+  // [v5] plan 1 task 4: the printer, on the play clock. After Mining, so a
+  // CARGO BAY finished this frame is read by Mining's bar on the next one.
+  // Nothing calls start() yet (Task 5 wires the keys and the save).
+  const printer = new Printer({ universe });
+  await engine.add(printer);
   // [v4-resources] plan 6 task 4: I opens the hold, O jettisons, Enter sets the
   // beam. After Mining (opening ends its extraction), ahead of the feed. Refused
   // while Emergency's choice menu is up (IN EMERGENCY).

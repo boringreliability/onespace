@@ -78,6 +78,9 @@ export const MODULE_MODES: Readonly<Record<string, readonly Mode[]>> = {
   // 'resources' action) and on its own screen; everything that moves the world
   // sleeps there, so the world stands still while the hold is open.
   resources: ['flight', 'resources'],
+  // v5 sub-plan 1: the printer counts on playSeconds, which stands still
+  // outside flight; ticking only in flight is the same clock, settled there.
+  printer: ['flight'],
 };
 
 /**
