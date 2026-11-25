@@ -54,7 +54,7 @@ import { idbStore } from './idbStore';
 import { memoryStore } from './memoryStore';
 import { migrate } from './migrate';
 import { replay, zeroState, type ReplayState } from './replay';
-import { SaveV2Schema, type ActionEntry, type SaveV1 } from './schema';
+import { type ActionEntry, type SaveV1 } from './schema';
 import * as schemaModule from './schema';
 import type { SaveStore } from './store';
 import { WAL_SNAPSHOT_KEY, createWal, type Wal } from './wal';
@@ -242,7 +242,7 @@ describe('loadForBoot — which save wins', () => {
 
   it('Given the loaded save, Then it is a valid SaveV2 (it came through migrate)', async () => {
     const r = await loadForBoot(await storeWith(save(7)), wal);
-    expect(SaveV2Schema.safeParse(r.save).success).toBe(true);
+    expect(SaveV3Schema.safeParse(r.save).success).toBe(true);
   });
 });
 
@@ -322,7 +322,7 @@ describe('loadForBoot — WAL critical entries, dedup by seq (carried obligation
     expect(notes[0]).toMatchObject({ key: 'beacon:1', kind: 'note', system: G.player.system.name, visits: 1 });
     expect(notes[0]!.body.join(' ')).toContain(`${Math.round(GOLD_CARGO_KG)} kg`);
     expect(s.world).toEqual(G.world);
-    expect(SaveV2Schema.safeParse(s).success).toBe(true);
+    expect(SaveV3Schema.safeParse(s).success).toBe(true);
   });
 
   it('Given that merged beacon, Then the books balance: replaying the appended entries over the saved ship gives the merged ship', async () => {
@@ -948,7 +948,7 @@ describe('loadForBoot — a save from a newer version (plan 6 task 1)', () => {
 
   it('Given a format 3 save and nothing else, Then the notice is SAVE_NEWER_TEXT, keepCorrupt got the raw save unchanged, and it is a new game', async () => {
     const text = newerText();
-    const future = { ...save(12), format: 3 };
+    const future = { ...save(12), format: 4 };
     const pristine = structuredClone(future);
     const store = await storeWith(future);
     const r = await loadForBoot(store, wal);
@@ -960,7 +960,7 @@ describe('loadForBoot — a save from a newer version (plan 6 task 1)', () => {
 
   it('Given a format 3 save as current and a valid previous (revision 6), Then previous is continued, the newer one is kept, and the notice is SAVE_NEWER_TEXT', async () => {
     const text = newerText();
-    const future = { ...save(9), format: 3 };
+    const future = { ...save(9), format: 4 };
     const store = await storeWith(save(6), future);
     const r = await loadForBoot(store, wal);
     expect(r.save?.revision).toBe(6);
@@ -970,7 +970,7 @@ describe('loadForBoot — a save from a newer version (plan 6 task 1)', () => {
 
   it('Given a reader tab and a format 3 save, Then the notice is SAVE_NEWER_TEXT but nothing is copied (readers never write)', async () => {
     const text = newerText();
-    const store = await storeWith({ ...save(12), format: 3 });
+    const store = await storeWith({ ...save(12), format: 4 });
     const r = await loadForBoot(store, wal, { writer: false });
     expect(r.notice).toBe(text);
     expect(store.corrupt).toHaveLength(0);
@@ -994,7 +994,7 @@ describe('loadForBoot — a stored format 1 save is continued as format 2 (plan 
     const r = await loadForBoot(await storeWith(raw), wal);
     const s = r.save as unknown as { format: number; ship: SaveV1['ship'] & { beamResource?: string }; world: SaveV1['world'] };
     expect(r.notice).toBeNull();
-    expect(s.format).toBe(2);
+    expect(s.format).toBe(3);
     expect(s.ship.beamResource).toBe('ice');
     expect(s.ship.cargo).toEqual(golden.ship.cargo);
     expect(s.ship.propellant).toEqual(golden.ship.propellant);
@@ -1056,3 +1056,16 @@ describe('loadForBoot — a WAL jettison and the beacon note (plan 6 task 1)', (
     expect(notes[0]!.body).toContain('hold empty · nothing jettisoned');
   });
 });
+
+// v5 sub-plan 1, Task 5 (phase A): the current schema, read at run time until
+// schema.ts exports it, so `tsc` stays clean before phase B. Used only inside
+// tests, after this module has run.
+const SaveV3Schema = {
+  safeParse: (x: unknown): { success: boolean } => v3Schema().safeParse(x),
+  parse: (x: unknown): unknown => v3Schema().parse(x),
+};
+function v3Schema(): { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown } {
+  const s = (schemaModule as unknown as Record<string, unknown>).SaveV3Schema;
+  if (!s) throw new Error('src/save/schema.ts does not export SaveV3Schema yet');
+  return s as { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown };
+}

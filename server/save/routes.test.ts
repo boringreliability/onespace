@@ -21,6 +21,7 @@ import { resolveSameGame, shipDigest } from '../../src/save/conflict';
 import golden from '../../src/save/fixtures/v1-golden.json';
 import { migrate as migrateSave } from '../../src/save/migrate';
 import type { SaveV1 } from '../../src/save/schema';
+import { asCurrent } from '../../src/save/testing/currentSave';
 import { createApp } from '../app';
 import { createSession, SESSION_COOKIE } from '../auth/session';
 import type { Config } from '../config';
@@ -68,7 +69,7 @@ type Base = { saveId: string; revision: number } | null;
 
 function mk(o: { saveId?: string; revision?: number; tank?: number; extraActions?: number } = {}): SaveV1 {
   const g = structuredClone(golden) as unknown as SaveV1;
-  const s: SaveV1 = { ...g, format: 2, ship: { ...g.ship, beamResource: 'ice' } };
+  const s: SaveV1 = asCurrent(g);
   s.saveId = o.saveId ?? SAVE_X;
   s.revision = o.revision ?? 1;
   if (o.tank !== undefined) s.ship.propellant.massKg = o.tank;
@@ -1139,7 +1140,7 @@ describe('save format 2 (plan 6 task 1)', () => {
   }
 
   /** What the upgrade must make of a format 1 save: format 2, beam "ice", nothing else. */
-  const lifted = (s: SaveV1): Loose => ({ ...structuredClone(s), format: 2, ship: { ...structuredClone(s.ship), beamResource: 'ice' } }) as Loose;
+  const lifted = (s: SaveV1): Loose => asCurrent(s) as unknown as Loose;
 
   it('Given an empty cloud, When a format 2 save (with a jettison) is PUT, Then 200 { revision }, GET returns it as sent, and its jettison entry is in the actions table', async () => {
     const a = await mkUser('a');
@@ -1179,7 +1180,7 @@ describe('save format 2 (plan 6 task 1)', () => {
     const s = mk2({ revision: 1 });
     expect((await put(a, s, null)).status).toBe(200);
     const before = await snapshot(a.id);
-    const future = await put(a, { ...mk2({ revision: 2 }), format: 3 }, head(s));
+    const future = await put(a, { ...mk2({ revision: 2 }), format: 4 }, head(s));
     const invalid = await put(a, { ...mk2({ revision: 2 }), ship: 'gone' }, head(s));
     expect(future.status).toBe(400);
     expect(future.status).toBe(invalid.status);
@@ -1193,7 +1194,7 @@ describe('save format 2 (plan 6 task 1)', () => {
     const s = mk2({ revision: 1 });
     expect((await put(a, s, null)).status).toBe(200);
     const before = await snapshot(a.id);
-    const res = await resolve(a, 'device', { ...mk2({ revision: 2 }), format: 3 }, head(s), head(s));
+    const res = await resolve(a, 'device', { ...mk2({ revision: 2 }), format: 4 }, head(s), head(s));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'invalid-save' });
     expect(await snapshot(a.id)).toEqual(before);
@@ -1227,9 +1228,9 @@ describe('save format 2 (plan 6 task 1)', () => {
       expect(res.status).toBe(200);
       const body = (await res.json()) as { revision: number; save: Loose };
       expect(body.revision).toBe(7);
-      expect(body.save.format).toBe(2);
+      expect(body.save.format).toBe(3);
       expect(['ice', 'metal']).toContain(body.save.ship.beamResource);
-      expect(((await headRow(a.id))?.body as Loose).format).toBe(2);
+      expect(((await headRow(a.id))?.body as Loose).format).toBe(3);
     });
   }
 

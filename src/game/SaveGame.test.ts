@@ -63,7 +63,8 @@ import { decideBoot } from '@/save/boot';
 import { loadForBoot } from '@/save/bootLoad';
 import type { SaveWorld } from '@/save/capture';
 import { memoryStore } from '@/save/memoryStore';
-import { SaveV2Schema, type ActionEntry, type SaveV1 } from '@/save/schema';
+import { type ActionEntry, type SaveV1 } from '@/save/schema';
+import * as schemaModule from '@/save/schema';
 import type { SaveStore } from '@/save/store';
 import { WAL_KEY, WAL_SNAPSHOT_KEY, createWal, type Wal } from '@/save/wal';
 import type { WriterLock } from '@/save/writerLock';
@@ -400,7 +401,7 @@ describe('SaveGame — autosave (memoryStore)', () => {
     r.tick();
     await flush();
     expect(r.s.saved).toHaveLength(1);
-    expect(SaveV2Schema.safeParse(r.s.saved[0]).success).toBe(true);
+    expect(SaveV3Schema.safeParse(r.s.saved[0]).success).toBe(true);
   });
 
   it('Given a mine completes (cargo:action, then recordMined), When SaveGame ticks, Then a save is written holding the cargo mine AND the mined entry — not half a mine', async () => {
@@ -1407,7 +1408,7 @@ describe('R25 I4b — world entries are aggregated per (asteroid, resource) in a
       [b, 'ice', 100, WALL + 4_000],
     ]);
     expect(s.actions.filter(isMined)).toHaveLength(5);
-    expect(SaveV2Schema.safeParse(s).success).toBe(true);
+    expect(SaveV3Schema.safeParse(s).success).toBe(true);
     const loaded = new WorldState({ orbitSeconds: () => 0, wallMs: () => 0 });
     loaded.restore(s.world.entries);
     expect(loaded.depleted(a)).toEqual(r.g.worldState.depleted(a));
@@ -1961,3 +1962,16 @@ describe('SaveGame — a new game starts the play clock at 0 (Task 1 review, Tas
     expect(r.g.u.playSeconds).toBe(0);
   });
 });
+
+// v5 sub-plan 1, Task 5 (phase A): the current schema, read at run time until
+// schema.ts exports it, so `tsc` stays clean before phase B. Used only inside
+// tests, after this module has run.
+const SaveV3Schema = {
+  safeParse: (x: unknown): { success: boolean } => v3Schema().safeParse(x),
+  parse: (x: unknown): unknown => v3Schema().parse(x),
+};
+function v3Schema(): { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown } {
+  const s = (schemaModule as unknown as Record<string, unknown>).SaveV3Schema;
+  if (!s) throw new Error('src/save/schema.ts does not export SaveV3Schema yet');
+  return s as { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown };
+}

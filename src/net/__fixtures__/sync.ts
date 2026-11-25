@@ -13,6 +13,7 @@
 import golden from '@/save/fixtures/v1-golden.json';
 import { memoryStore } from '@/save/memoryStore';
 import type { ActionEntry, SaveV1 } from '@/save/schema';
+import { asCurrent } from '@/save/testing/currentSave';
 import type { SaveStore } from '@/save/store';
 import { createWal, type Wal } from '@/save/wal';
 
@@ -40,7 +41,7 @@ export interface SaveOver {
 /** A valid SaveV1 (the golden one, actions seq 1–12), with the fields a test names set. */
 export function save(o: SaveOver = {}): SaveV1 {
   const g = structuredClone(golden) as unknown as SaveV1;
-  const s: SaveV1 = { ...g, format: 2, ship: { ...g.ship, beamResource: 'ice' } };
+  const s: SaveV1 = asCurrent(g);
   s.saveId = o.saveId ?? GAME_X;
   s.revision = o.revision ?? 7;
   if (o.wallMs !== undefined) s.savedAt.wallMs = o.wallMs;

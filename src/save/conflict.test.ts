@@ -20,7 +20,9 @@ import type { Resource } from '@/gen/belt';
 
 import { cardSummary, resolveSameGame, sameGame, shipDigest, type ShipDigest } from './conflict';
 import golden from './fixtures/v1-golden.json';
-import { SaveV2Schema, type SaveV1 } from './schema';
+import { type SaveV1 } from './schema';
+import * as schemaModule from './schema';
+import { asCurrent } from './testing/currentSave';
 
 const RESOURCES: readonly Resource[] = ['ice', 'metal', 'silicate', 'rare'];
 const ZERO_CARGO = { ice: 0, metal: 0, silicate: 0, rare: 0 };
@@ -42,7 +44,7 @@ interface Over {
 /** A save built from the golden one: every field the rule reads is set explicitly. */
 function save(o: Over = {}): SaveV1 {
   const g = structuredClone(golden) as unknown as SaveV1;
-  const s: SaveV1 = { ...g, format: 2, ship: { ...g.ship, beamResource: 'ice' } };
+  const s: SaveV1 = asCurrent(g);
   if (o.saveId !== undefined) s.saveId = o.saveId;
   s.revision = o.revision ?? 5;
   s.ship.propellant.massKg = o.tank ?? 12_000;
@@ -81,6 +83,7 @@ describe('shipDigest, sameGame', () => {
       capacityLossFrac: 0.125,
       cargo: { ice: 1, metal: 2, silicate: 3, rare: 4 },
       emergencyTimesUsed: 2,
+      buildSpentKg: { ice: 0, metal: 0, silicate: 0, rare: 0 },
     });
   });
 
@@ -285,7 +288,7 @@ describe('resolveSameGame — revision, identity, what is kept, purity', () => {
       save({ tank: 600, cargo: {}, loss: 0.5, emergency: 1, revision: 8, entries: [mined(A2, 'metal', 5, 2_000)] }),
       base,
     );
-    expect(() => SaveV2Schema.parse(out)).not.toThrow();
+    expect(() => SaveV3Schema.parse(out)).not.toThrow();
   });
 
   it('Given the inputs, When resolved, Then neither input nor the base is mutated, and the result shares no structure with them', () => {
@@ -357,3 +360,16 @@ describe('cardSummary — the conflict screen', () => {
     expect(cardSummary(save({ tank: 0 }), 0).tankFrac).toBe(0);
   });
 });
+
+// v5 sub-plan 1, Task 5 (phase A): the current schema, read at run time until
+// schema.ts exports it, so `tsc` stays clean before phase B. Used only inside
+// tests, after this module has run.
+const SaveV3Schema = {
+  safeParse: (x: unknown): { success: boolean } => v3Schema().safeParse(x),
+  parse: (x: unknown): unknown => v3Schema().parse(x),
+};
+function v3Schema(): { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown } {
+  const s = (schemaModule as unknown as Record<string, unknown>).SaveV3Schema;
+  if (!s) throw new Error('src/save/schema.ts does not export SaveV3Schema yet');
+  return s as { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown };
+}

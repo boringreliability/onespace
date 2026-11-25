@@ -52,8 +52,8 @@ describe('migrate — a v1 save', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.migratedFrom).toBe(1);
-    expect(r.save).toEqual({ ...golden, format: 2, ship: { ...golden.ship, beamResource: 'ice' } });
-    expect(JSON.parse(JSON.stringify(r.save))).toEqual({ ...golden, format: 2, ship: { ...golden.ship, beamResource: 'ice' } });
+    expect(r.save).toEqual(liftedTo3({ ...golden, format: 2, ship: { ...golden.ship, beamResource: 'ice' } }));
+    expect(JSON.parse(JSON.stringify(r.save))).toEqual(liftedTo3({ ...golden, format: 2, ship: { ...golden.ship, beamResource: 'ice' } }));
   });
 
   it('Given a deep-frozen golden save, Then migrate neither throws nor needs to write into it', () => {
@@ -370,7 +370,7 @@ describe('migrate — format 1 is lifted to format 2 (plan 6 task 1, Review Focu
         if (!r.ok) return;
         expect(r.migratedFrom).toBe(1);
         const out = structuredClone(r.save) as unknown as LooseSave;
-        expect(out.format).toBe(2);
+        expect(out.format).toBe(3);
         expect(out.ship.beamResource).toBe('ice');
         delete out.ship.beamResource;
         out.format = 1;
@@ -382,7 +382,7 @@ describe('migrate — format 1 is lifted to format 2 (plan 6 task 1, Review Focu
         const r = migrate(structuredClone(f.raw));
         expect(r.ok).toBe(true);
         if (!r.ok) return;
-        expect((r.save as { format: unknown }).format, 'the save was lifted to format 2').toBe(2);
+        expect((r.save as { format: unknown }).format, 'the save was lifted to format 3').toBe(3);
         expect(r.save.ship.cargo).toEqual(before.ship.cargo);
         expect(r.save.ship.propellant.massKg).toBe(before.ship.propellant.massKg);
         expect(r.save.ship.propellant.capacityLossFrac).toBe(before.ship.propellant.capacityLossFrac);
@@ -395,7 +395,7 @@ describe('migrate — format 1 is lifted to format 2 (plan 6 task 1, Review Focu
         const r = migrate(structuredClone(f.raw));
         expect(r.ok).toBe(true);
         if (!r.ok) return;
-        expect((r.save as { format: unknown }).format, 'the save was lifted to format 2').toBe(2);
+        expect((r.save as { format: unknown }).format, 'the save was lifted to format 3').toBe(3);
         expect(r.save.actions).toEqual(before.actions);
         const s0 = { ...zeroState(), tank: { ...before.ship.propellant } };
         const a = replay(s0, before.actions);
@@ -412,7 +412,7 @@ describe('migrate — format 1 is lifted to format 2 (plan 6 task 1, Review Focu
         let r: ReturnType<typeof migrate> | undefined;
         expect(() => (r = migrate(frozen))).not.toThrow();
         expect(r!.ok, r!.ok ? '' : r!.issues.join('; ')).toBe(true);
-        expect(r!.ok && (r!.save as { format: unknown }).format, 'the save was lifted to format 2').toBe(2);
+        expect(r!.ok && (r!.save as { format: unknown }).format, 'the save was lifted to format 3').toBe(3);
         expect(frozen).toEqual(pristine);
         expect(frozen.format).toBe(1);
         expect('beamResource' in frozen.ship).toBe(false);
@@ -425,7 +425,7 @@ describe('migrate — format 1 is lifted to format 2 (plan 6 task 1, Review Focu
     const r = migrate(structuredClone(raw));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect((r.save as { format: unknown }).format, 'the save was lifted to format 2').toBe(2);
+    expect((r.save as { format: unknown }).format, 'the save was lifted to format 3').toBe(3);
     expect(r.save.actions[0]).toEqual(SaveV1Schema.parse(structuredClone(raw)).actions[0]);
     expect(r.save.actions[0]!.source).toBe('checkpoint');
   });
@@ -438,7 +438,7 @@ describe('migrate — format 2 itself (plan 6 task 1)', () => {
     expect(r.ok, r.ok ? '' : r.issues.join('; ')).toBe(true);
     if (!r.ok) return;
     expect(r.migratedFrom).toBe(2);
-    expect(r.save).toEqual(s);
+    expect(r.save).toEqual(liftedTo3(s));
   });
 
   it('Given a format 2 save, When migrated twice (the result fed back in), Then it is a fixed point', () => {
@@ -449,7 +449,7 @@ describe('migrate — format 2 itself (plan 6 task 1)', () => {
     expect(r2.ok).toBe(true);
     if (!r2.ok) return;
     expect(r2.save).toEqual(r1.save);
-    expect(r2.migratedFrom).toBe(2);
+    expect(r2.migratedFrom).toBe(3);
   });
 
   it('Given a format 2 save with only an extra key, Then newer-build (R4 holds for the current format), and the raw save is untouched', () => {
@@ -495,7 +495,7 @@ describe('migrate — the new action never stands in a format 1 save (plan 6 tas
 });
 
 describe('migrate — a save from a newer version is named as one (plan 6 task 1)', () => {
-  for (const f of [3, 99]) {
+  for (const f of [4, 99]) {
     it(`Given format ${f}, Then newer-build (not unknown-format), the issue names ${f}, and the raw save is untouched`, () => {
       const raw = { ...goldenV2(), format: f };
       const before = structuredClone(raw);
@@ -518,7 +518,7 @@ describe('migrate — a save from a newer version is named as one (plan 6 task 1
   });
 
   it('Given format 3 with garbage inside (the content is never read), Then still newer-build', () => {
-    const r = migrate({ format: 3, ship: 'whatever' });
+    const r = migrate({ format: 4, ship: 'whatever' });
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.reason).toBe('newer-build');
@@ -649,7 +649,7 @@ describe('Review fix I-1 (plan 6) — migrate is idempotent: a migrated save mig
     if (!r2.ok || !r3.ok) return;
     expect(r2.save).toEqual(r1.save);
     expect(r3.save).toEqual(r1.save);
-    expect(r2.migratedFrom).toBe(2);
+    expect(r2.migratedFrom).toBe(3);
   });
 });
 
@@ -724,3 +724,22 @@ describe('open choice 4 — migrate refuses an overflowing orientation the first
     expect(refused).toEqual([]);
   });
 });
+
+// v5 sub-plan 1, Task 5: the current format is 3. What UPGRADES[2] makes of a
+// format 2 save — format 3 with the lift's defaults, nothing else changed.
+function liftedTo3(s: object): object {
+  const o = structuredClone(s) as Record<string, unknown> & { savedAt: object; ship: object };
+  return {
+    ...o,
+    format: 3,
+    savedAt: { ...o.savedAt, playSeconds: 0 },
+    ship: {
+      ...o.ship,
+      installed: { 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 },
+      inheritedDrive: true,
+      parts: { frame: 0, circuit: 0, coil: 0 },
+      knownRecipes: ['frame', 'circuit', 'coil', 'cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive'],
+      builds: [],
+    },
+  };
+}
