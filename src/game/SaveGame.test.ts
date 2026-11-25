@@ -1871,3 +1871,93 @@ describe('plan 6 task 4 — Review Focus 3: the tab closed right after a jettiso
     expect(b.save!.ship.cargo.ice).toBe(750);
   });
 });
+
+// =============================================================================
+// v5 sub-plan 1, Task 5 (phase A) — building reaches the WAL at once, and a new
+// game starts its play clock at 0.
+//
+//  - `SaveGame.criticalActions(): void` books the burn to now and copies the
+//    journal's pending entries to the WAL under the game's saveId (what
+//    `critical(used)` does after `noteEmergency`; `critical` calls it). The
+//    registry binds Printer's `onPaid` to it, so a paid build is on disk before
+//    anything else happens (Review Focus 2).
+//  - Task 1 review: the same Universe instance can outlive a game; a NEW game
+//    (`startNew`) sets its play clock to 0 (a load sets it from the save, in
+//    applySave). Assumption for the owner: SaveGame.startNew is where the new
+//    game's clock is set, because it is the one call both new-game paths of
+//    the registry make.
+// Printer is imported at run time so the lines above keep their numbers.
+// =============================================================================
+
+describe('SaveGame.criticalActions — a paid build goes to the WAL at once (Task 5)', () => {
+  function criticalActions(sg: SaveGame): void {
+    const f = (sg as unknown as { criticalActions?: () => void }).criticalActions;
+    if (typeof f !== 'function') throw new Error('SaveGame has no criticalActions yet');
+    f.call(sg);
+  }
+
+  type Tagged = { e: ActionEntry; saveId: string | null };
+  const walTagged = (): Tagged[] => createWal(storage as unknown as Storage).readTagged().critical as Tagged[];
+  const isBuildStart = (t: Tagged): boolean =>
+    (t.e.source as string) === 'build' && (t.e.payload as { action?: { kind?: string } }).action?.kind === 'build-start';
+
+  it('Given a Printer whose onPaid leads to criticalActions, When a FRAME is started, Then the WAL holds its build-start entry before any save, under the saveId the next save gets', async () => {
+    const { Printer } = await import('./Printer');
+    const r = rig();
+    mine(r.g, ASTEROID(), 'metal', 400);
+    const printer = new Printer({ universe: r.g.u, onPaid: () => criticalActions(r.sg) });
+    expect(printer.start('frame')).toBeNull();
+    expect(r.s.attempts, 'no save has run').toEqual([]);
+    const wal = walTagged();
+    const start = wal.filter(isBuildStart);
+    expect(start).toHaveLength(1);
+    // The mine that paid for it went with it (every pending entry, in seq order).
+    expect(wal.some((t) => isCargoMine(t.e))).toBe(true);
+    await r.sg.saveNow('manual');
+    await flush();
+    const saved = r.s.saved[0]!;
+    expect(start[0]!.saveId).toBe(saved.saveId);
+    expect(saved.actions.map((a) => a.seq)).toContain(start[0]!.e.seq);
+  });
+
+  it('Given criticalActions called twice with nothing new between, Then no entry is copied to the WAL twice', () => {
+    const r = rig();
+    mine(r.g, ASTEROID(), 'metal', 900);
+    criticalActions(r.sg);
+    const once = walTagged().map((t) => t.e.seq);
+    criticalActions(r.sg);
+    expect(walTagged().map((t) => t.e.seq)).toEqual(once);
+    expect(new Set(once).size).toBe(once.length);
+    expect(once.length).toBeGreaterThan(0);
+  });
+
+  it('Given a reader tab, When criticalActions is called, Then the WAL is untouched', () => {
+    const r = rig({ writer: false });
+    mine(r.g, ASTEROID(), 'metal', 400);
+    criticalActions(r.sg);
+    expect(storage.getItem(WAL_KEY)).toBeNull();
+  });
+
+  it('Given an emergency exit, When critical(used) runs, Then its entry still reaches the WAL once (critical goes through criticalActions)', () => {
+    const r = rig();
+    expect(typeof (r.sg as unknown as { criticalActions?: unknown }).criticalActions, 'SaveGame has no criticalActions yet').toBe('function');
+    r.sg.critical({ kind: 'beacon' });
+    expect(emergencyEntries(walCritical(), 'beacon')).toHaveLength(1);
+  });
+});
+
+describe('SaveGame — a new game starts the play clock at 0 (Task 1 review, Task 5)', () => {
+  it('Given a Universe whose play clock ran to 500 s (a loaded game), When SaveGame.startNew is called (NEW GAME), Then the play clock is 0', () => {
+    const r = rig();
+    r.g.u.setPlaySeconds(500);
+    r.sg.startNew(3);
+    expect(r.g.u.playSeconds).toBe(0);
+  });
+
+  it('Given a play clock at 500 s, When continueFrom(null) is called (a new game without a save), Then the play clock is 0', () => {
+    const r = rig();
+    r.g.u.setPlaySeconds(500);
+    r.sg.continueFrom(null);
+    expect(r.g.u.playSeconds).toBe(0);
+  });
+});

@@ -64,3 +64,45 @@ describe('EventBus.ts declares build:finished (source)', () => {
     expect(src).toMatch(/'build:finished'\s*:\s*\{\s*recipe\s*:/);
   });
 });
+
+// =============================================================================
+// v5 sub-plan 1, Task 5 (phase A): the save holds the printer and hears its
+// payments. registry.ts (as text): `printer` stands in both `world: {` (the
+// SaveGame's world) and `const saveWorld = {` (applySave's) — the keys of the
+// two must stay the same (continueGame.round1.test.ts) — and the Printer's
+// `onPaid` is bound to `saveGame?.criticalActions()`.
+// =============================================================================
+
+describe('registry.ts wires the printer into the save (source, Task 5)', () => {
+  const src = read('./registry.ts');
+
+  /** The object literal that starts at the first `{` after `marker` (searched from `from`), braces balanced. */
+  function objectAfter(marker: string, from = 0): string {
+    const at = src.indexOf(marker, from);
+    expect(at, marker).toBeGreaterThanOrEqual(0);
+    const open = src.indexOf('{', at);
+    let depth = 0;
+    for (let i = open; i < src.length; i++) {
+      if (src[i] === '{') depth++;
+      else if (src[i] === '}' && --depth === 0) return src.slice(open, i + 1);
+    }
+    throw new Error(`no closing brace after ${marker}`);
+  }
+
+  it('Given registry.ts, Then the SaveGame’s world holds the printer', () => {
+    const at = src.indexOf('new SaveGame(');
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(objectAfter('world: {', at)).toMatch(/\bprinter\b/);
+  });
+
+  it('Given registry.ts, Then applySave’s saveWorld holds the printer', () => {
+    expect(objectAfter('const saveWorld = {')).toMatch(/\bprinter\b/);
+  });
+
+  it('Given registry.ts, Then the Printer is built with onPaid bound to saveGame?.criticalActions()', () => {
+    const at = src.indexOf('new Printer(');
+    expect(at).toBeGreaterThanOrEqual(0);
+    const args = src.slice(at, src.indexOf(');', at));
+    expect(args).toMatch(/onPaid\s*:\s*\(\)\s*=>\s*saveGame\?\.criticalActions\(\)/);
+  });
+});
