@@ -11,16 +11,26 @@
  * union. Tank and hold clamp to >= 0, capacity loss to <= 1. So an emergency
  * or fuel spent on one device cannot be undone by choosing the other.
  *
+ * [v5] Building (format 3): what the unchosen paid into builds is not a loss
+ * the chosen carries — the build is the unchosen's and is not kept. So the
+ * hold's fall per resource is reduced by the rise in raw kg its log paid into
+ * builds (`buildSpentKg`, a replay of `save.actions`). The chosen's parts,
+ * installed things, builds and known recipes are never touched. A stored
+ * digest is read through `readDigest` (a row from before format 3 has no
+ * `buildSpentKg`: zeros).
+ *
  * Formats: the rule takes and returns current-format saves (`Save`) and checks
- * its result with `SaveV2Schema`. It never lifts a save — that is `migrate`'s
+ * its result with `SaveV3Schema`. It never lifts a save — that is `migrate`'s
  * job. Its only caller is the server's repo (`server/save/repo.ts`), which
  * lifts the head and the device save with `current()` (`migrate`) before it
  * resolves, so a row an older build stored as format 1 never reaches it raw.
  */
 
 import type { Resource } from '@/gen/belt';
+import { PART_IDS, partWeightKg } from '@/ship/recipes';
 
-import { SaveV2Schema, type Save } from './schema';
+import { replay, zeroState } from './replay';
+import { SaveV3Schema, type Save } from './schema';
 
 const RESOURCES: readonly Resource[] = ['ice', 'metal', 'silicate', 'rare'];
 
@@ -29,15 +39,45 @@ export interface ShipDigest {
   capacityLossFrac: number;
   cargo: Record<Resource, number>;
   emergencyTimesUsed: number;
+  /** [v5] Raw kg the save's own log paid into builds, per resource. */
+  buildSpentKg: Record<Resource, number>;
 }
 
 export function shipDigest(s: Save): ShipDigest {
   const { propellant, cargo, emergencyTimesUsed } = s.ship;
+  const spent = replay(zeroState(), s.actions).buildSpentKg;
   return {
     tankKg: propellant.massKg,
     capacityLossFrac: propellant.capacityLossFrac,
     cargo: { ice: cargo.ice, metal: cargo.metal, silicate: cargo.silicate, rare: cargo.rare },
     emergencyTimesUsed,
+    buildSpentKg: { ice: spent.ice, metal: spent.metal, silicate: spent.silicate, rare: spent.rare },
+  };
+}
+
+/** A finite number, else 0. */
+const finite = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** Per resource, own keys only; anything missing or not a finite number is 0. */
+function perResourceOf(raw: unknown): Record<Resource, number> {
+  const o = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const own = (r: Resource): unknown => (Object.prototype.hasOwnProperty.call(o, r) ? o[r] : 0);
+  return { ice: finite(own('ice')), metal: finite(own('metal')), silicate: finite(own('silicate')), rare: finite(own('rare')) };
+}
+
+/**
+ * A digest as `save_revisions` stores it, read through a whitelist: the
+ * digest's own fields only, each a finite number (else 0). A row written
+ * before format 3 has no `buildSpentKg`: it reads as zeros.
+ */
+export function readDigest(raw: unknown): ShipDigest {
+  const o = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  return {
+    tankKg: finite(o.tankKg),
+    capacityLossFrac: finite(o.capacityLossFrac),
+    cargo: perResourceOf(o.cargo),
+    emergencyTimesUsed: finite(o.emergencyTimesUsed),
+    buildSpentKg: perResourceOf(o.buildSpentKg),
   };
 }
 
@@ -84,14 +124,17 @@ export function resolveSameGame(chosen: Save, unchosen: Save, base: ShipDigest):
   prop.capacityLossFrac = Math.min(1, prop.capacityLossFrac + Math.max(0, u.capacityLossFrac - base.capacityLossFrac));
 
   for (const r of RESOURCES) {
-    out.ship.cargo[r] = Math.max(0, out.ship.cargo[r] - Math.max(0, base.cargo[r] - u.cargo[r]));
+    // [v5] What the unchosen paid into builds is not a loss (its build is not kept).
+    const paid = Math.max(0, u.buildSpentKg[r] - base.buildSpentKg[r]);
+    const loss = Math.max(0, base.cargo[r] - u.cargo[r] - paid);
+    out.ship.cargo[r] = Math.max(0, out.ship.cargo[r] - loss);
   }
   out.ship.emergencyTimesUsed += Math.max(0, u.emergencyTimesUsed - base.emergencyTimesUsed);
 
   out.world.entries = unionEntries(chosen.world.entries, unchosen.world.entries);
 
   // Zod: a bad result throws a ZodError (the server answers it with 400 invalid-save).
-  return SaveV2Schema.parse(out);
+  return SaveV3Schema.parse(out);
 }
 
 export interface CardSummary {
@@ -110,12 +153,14 @@ export function cardSummary(s: Save, capacityKg: number, bodyName?: (id: string)
     const name = bodyName?.(parentId) ?? parentId;
     place = `${s.player.flight.grounded ? 'landed' : 'orbit'} ${name}`;
   }
-  const { cargo, propellant } = s.ship;
+  const { cargo, propellant, parts } = s.ship;
+  let partsKg = 0;
+  for (const p of PART_IDS) partsKg += parts[p] * partWeightKg(p);
   return {
     systemName: s.player.system.name,
     place,
     tankFrac: capacityKg > 0 ? propellant.massKg / capacityKg : 0,
-    cargoKg: RESOURCES.reduce((sum, r) => sum + cargo[r], 0),
+    cargoKg: RESOURCES.reduce((sum, r) => sum + cargo[r], 0) + partsKg,
     savedAtWallMs: s.savedAt.wallMs,
   };
 }

@@ -37,10 +37,19 @@
  * and dropped alone if it fails; an item that is not even an object is
  * dropped on load and so disappears at the next write (M3); the snapshot goes
  * through `migrate`.
+ *
+ * [v5] A newer build's WAL (Review Focus 8): a snapshot whose `format` is
+ * above CURRENT_FORMAT, or an entry whose `source` — or, for a source with
+ * actions, whose `payload.action.kind` — this build does not know, was
+ * written by a build that knows more. `readTagged` says so (`newer: true`);
+ * such a snapshot is never overwritten or removed (`writeSnapshot` → false;
+ * `clear` and `reset` leave it), and such an entry is never tagged as
+ * covered, cleared, handed out or applied. Every other invalid entry is
+ * dropped as before.
  */
 
 import { migrate } from './migrate';
-import { ActionEntrySchema, type ActionEntry, type Save } from './schema';
+import { ACTION_KINDS, ACTION_SOURCES, ActionEntrySchema, CURRENT_FORMAT, type ActionEntry, type Save } from './schema';
 
 export const WAL_KEY = 'onespace.wal.v1';
 export const WAL_SNAPSHOT_KEY = 'onespace.wal.v1.snapshot';
@@ -83,8 +92,11 @@ export interface Wal {
   markCovered(s: Save): boolean;
   /** What is stored, validated; foreign bytes read as empty. */
   read(): { snapshot: unknown | null; critical: ActionEntry[] };
-  /** As `read`, each entry with its coverage (`by`) and its game (`saveId`). */
-  readTagged(): { snapshot: unknown | null; critical: TaggedEntry[] };
+  /**
+   * As `read`, each entry with its coverage (`by`) and its game (`saveId`);
+   * `newer`: the WAL holds a snapshot or an entry from a newer build.
+   */
+  readTagged(): { snapshot: unknown | null; critical: TaggedEntry[]; newer: boolean };
   /** Drop what a durable save of revision ≤ `upToRevision` already holds. */
   clear(upToRevision: number): void;
   /**
@@ -147,6 +159,31 @@ function storeEntries(storage: Storage, env: Envelope): boolean {
   }
 }
 
+/** Does `e` come from a build that knows more: an unknown source, or an unknown action kind of a known one? */
+function isNewerEntry(e: unknown): boolean {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return false;
+  const source = (e as { source?: unknown }).source;
+  if (typeof source !== 'string') return false;
+  if (!ACTION_SOURCES.includes(source)) return true;
+  if (!Object.prototype.hasOwnProperty.call(ACTION_KINDS, source)) return false;
+  const payload = (e as { payload?: unknown }).payload;
+  const action = payload && typeof payload === 'object' ? (payload as { action?: unknown }).action : undefined;
+  const kind = action && typeof action === 'object' ? (action as { kind?: unknown }).kind : undefined;
+  return typeof kind === 'string' && !ACTION_KINDS[source as keyof typeof ACTION_KINDS].includes(kind);
+}
+
+/** A save's JSON as this build writes it starts with its format (the schema's first key). */
+const FORMAT_FIRST = /^\s*\{\s*"format"\s*:\s*(-?\d+)\s*[,}]/;
+
+/** Is the stored snapshot a newer build's (format above CURRENT_FORMAT)? Reads only the start of the text when it can. */
+function snapshotIsNewer(storage: Storage): boolean {
+  const text = getText(storage, WAL_SNAPSHOT_KEY);
+  if (text === null) return false;
+  const head = FORMAT_FIRST.exec(text.slice(0, 64));
+  const format = head ? Number(head[1]) : (parse(text) as { format?: unknown } | undefined)?.format;
+  return typeof format === 'number' && format > CURRENT_FORMAT;
+}
+
 /** The stored snapshot, parsed but unvalidated; undefined when there is none. */
 function loadSnapshot(storage: Storage): unknown {
   return parse(getText(storage, WAL_SNAPSHOT_KEY));
@@ -170,7 +207,7 @@ function tagCovered(storage: Storage, save: Save): boolean {
   let changed = false;
   for (const c of env.critical) {
     const seq = seqOf(c.e);
-    if (c.by === null && seq !== null && seq <= upTo) {
+    if (c.by === null && seq !== null && seq <= upTo && !isNewerEntry(c.e)) {
       c.by = save.revision;
       changed = true;
     }
@@ -202,20 +239,24 @@ function coveredSeq(s: Save): number {
   return m;
 }
 
-function readTagged(s: Storage | null): { snapshot: unknown | null; critical: TaggedEntry[] } {
-  if (!s) return { snapshot: null, critical: [] };
+function readTagged(s: Storage | null): { snapshot: unknown | null; critical: TaggedEntry[]; newer: boolean } {
+  if (!s) return { snapshot: null, critical: [], newer: false };
   const critical: TaggedEntry[] = [];
+  let newer = false;
   for (const c of loadEntries(s)?.critical ?? []) {
     const r = ActionEntrySchema.safeParse(c.e);
     if (r.success) critical.push({ e: r.data, by: c.by, saveId: c.saveId ?? null });
+    else if (isNewerEntry(c.e)) newer = true;
   }
   let snapshot: unknown | null = null;
   const raw = loadSnapshot(s);
   if (raw !== undefined && raw !== null) {
     const m = migrate(raw);
     snapshot = m.ok ? m.save : null;
+    const format = typeof raw === 'object' ? (raw as { format?: unknown }).format : undefined;
+    if (typeof format === 'number' && format > CURRENT_FORMAT) newer = true;
   }
-  return { snapshot, critical };
+  return { snapshot, critical, newer };
 }
 
 export function createWal(storage: Storage | null | undefined): Wal {
@@ -232,6 +273,8 @@ export function createWal(storage: Storage | null | undefined): Wal {
 
     writeSnapshot(save) {
       if (!s) return false;
+      // A newer build's snapshot is never overwritten.
+      if (snapshotIsNewer(s)) return false;
       const stored = storedRevision(s);
       if (stored !== null && save.revision < stored) return false;
       try {
@@ -270,7 +313,7 @@ export function createWal(storage: Storage | null | undefined): Wal {
     clear(upToRevision) {
       if (!s) return;
       const rev = storedRevision(s);
-      if (rev !== null && rev <= upToRevision) {
+      if (rev !== null && rev <= upToRevision && !snapshotIsNewer(s)) {
         try {
           s.removeItem(WAL_SNAPSHOT_KEY);
           s.removeItem(WAL_SNAPSHOT_REV_KEY);
@@ -280,13 +323,19 @@ export function createWal(storage: Storage | null | undefined): Wal {
       }
       const env = loadEntries(s);
       if (!env) return;
-      const kept = env.critical.filter((c) => c.by === null || c.by > upToRevision);
+      const kept = env.critical.filter((c) => c.by === null || c.by > upToRevision || isNewerEntry(c.e));
       if (kept.length !== env.critical.length) storeEntries(s, { v: 1, critical: kept });
     },
 
     reset() {
       if (!s) return;
-      for (const key of [WAL_KEY, WAL_SNAPSHOT_KEY, WAL_SNAPSHOT_REV_KEY]) {
+      // A newer build's snapshot and entries stay (Review Focus 8); everything else goes.
+      const keys = snapshotIsNewer(s) ? [] : [WAL_SNAPSHOT_KEY, WAL_SNAPSHOT_REV_KEY];
+      const env = loadEntries(s);
+      const newerEntries = env ? env.critical.filter((c) => isNewerEntry(c.e)) : [];
+      if (newerEntries.length === 0) keys.push(WAL_KEY);
+      else if (newerEntries.length !== env!.critical.length) storeEntries(s, { v: 1, critical: newerEntries });
+      for (const key of keys) {
         try {
           s.removeItem(key);
         } catch {

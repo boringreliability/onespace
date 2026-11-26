@@ -13,7 +13,7 @@ import type { BootDecision, ResolveResult, SyncClient } from '@/net/SyncClient';
 import { SYNC_CONFLICT_TEXT, SYNC_OFFLINE_TEXT, SYNC_REAUTH_TEXT } from '@/net/SyncClient';
 import { cardSummary } from '@/save/conflict';
 import type { Save } from '@/save/schema';
-import { DEFAULT_SHIP_STATS } from '@/ship/shipStats';
+import { shipStats } from '@/ship/shipStats';
 
 export const CONFLICT_TITLE = 'TWO SAVES DIVERGED';
 export const CONFLICT_DEVICE = 'THIS DEVICE';
@@ -70,8 +70,9 @@ function safeName(fn: BodyNameFn | undefined): BodyNameFn | undefined {
 
 /** One card: where the save is and what it carries — the tank as the HUD reads it. */
 export function conflictCard(s: Save, label: string, o: CardOptions): ConflictCard {
-  // [v5] The save keeps no fit before format 3: the card reads the standard ship's tank.
-  const capacityKg = DEFAULT_SHIP_STATS.tankBaseCapacityKg * (1 - s.ship.propellant.capacityLossFrac);
+  // [v5] The tank as the save's own ship reads it: its fit's base capacity, less its loss.
+  const base = shipStats(s.ship.installed, s.ship.inheritedDrive).tankBaseCapacityKg;
+  const capacityKg = base * (1 - s.ship.propellant.capacityLossFrac);
   const c = cardSummary(s, capacityKg, safeName(o.bodyName));
   return {
     label,

@@ -29,6 +29,11 @@
  *    game (merged) is written back as revision + 1 AND kept as a copy on the
  *    kept shelf (I2), which no later save evicts; the new game saves from
  *    `afterRevision + 1`. With the store unavailable it goes to the WAL only.
+ *  - [v5] Building (format 3): the replay starts from the save's parts and
+ *    things; a WAL build-start adds a build with its recipe's whole time, a
+ *    build-finish takes that recipe's build with the least time left. A WAL
+ *    holding a newer build's snapshot or entries says SAVE_NEWER_TEXT (the
+ *    WAL keeps them; they are never applied).
  *  - Every store call the boot makes gets STORE_TIMEOUT_MS (3 s).
  *
  * Never throws.
@@ -37,8 +42,10 @@
 import type { Route } from '@/core/Route';
 import type { UniverseOptions } from '@/game/Universe';
 import { BEACON_NOTE_TITLE } from '@/ship/emergency';
+import { recipe, type PrintId } from '@/ship/recipes';
+import { consistentFit, type FitBuild } from './consistency';
 import { legacyLogToV1, migrate } from './migrate';
-import { applyEntry, zeroState, type ReplayState } from './replay';
+import { applyEntry, zeroState, type FullReplayState } from './replay';
 import type { ActionEntry, Save } from './schema';
 import { newestOf, STORE_TIMEOUT_MS, withTimeout, type SaveStore } from './store';
 import type { TaggedEntry, Wal } from './wal';
@@ -112,7 +119,17 @@ export function mergeCritical(s: Save, entries: readonly WalEntry[]): Save {
   if (fresh.length === 0) return s;
 
   const out = structuredClone(s);
-  const st: ReplayState = { ...zeroState(), tank: { ...out.ship.propellant }, cargo: { ...out.ship.cargo } };
+  const st: FullReplayState = {
+    ...zeroState(),
+    tank: { ...out.ship.propellant },
+    cargo: { ...out.ship.cargo },
+    // [v5] The replay starts from the save's parts and things.
+    parts: { ...out.ship.parts },
+    installed: { ...out.ship.installed },
+  };
+  /** [v5] The save's builds, moved by the WAL's build entries. */
+  const builds: FitBuild[] = out.ship.builds.map((b) => ({ ...b }));
+  let built = false;
   /** kg the last jettison-all before a beacon threw out. */
   let jettisonedKg = 0;
   for (const e of fresh) {
@@ -126,6 +143,14 @@ export function mergeCritical(s: Save, entries: readonly WalEntry[]): Save {
         // Only the beacon's own jettison-all: a voluntary `jettison` is not the beacon's (plan 6 §7.4).
         if (e.payload.action.kind === 'jettison-all') jettisonedKg = e.payload.result.kgOut;
         break;
+      case 'build': {
+        built = true;
+        const a = e.payload.action;
+        if (!e.payload.result.ok) break;
+        if (a.kind === 'build-start') builds.push({ recipe: a.recipe, remainingS: recipe(a.recipe).seconds });
+        else if (a.kind === 'build-finish') removeLeastLeft(builds, a.recipe);
+        break;
+      }
       case 'emergency':
         if (e.payload.timesUsed !== undefined) {
           out.ship.emergencyTimesUsed = Math.max(out.ship.emergencyTimesUsed, e.payload.timesUsed);
@@ -159,7 +184,28 @@ export function mergeCritical(s: Save, entries: readonly WalEntry[]): Save {
     silicate: Math.max(0, st.cargo.silicate),
     rare: Math.max(0, st.cargo.rare),
   };
+  if (built) {
+    // [v5] Parts and things as the replay left them, through the same
+    // whitelist a save is written with, so the merged save is consistent.
+    out.ship.parts = {
+      frame: Math.max(0, st.parts.frame),
+      circuit: Math.max(0, st.parts.circuit),
+      coil: Math.max(0, st.parts.coil),
+    };
+    const fit = consistentFit({ installed: st.installed, inheritedDrive: out.ship.inheritedDrive, builds });
+    out.ship.installed = { ...fit.installed };
+    out.ship.builds = fit.builds;
+  }
   return out;
+}
+
+/** A build-finish: the build of that recipe with the least time left is the one that finished. */
+function removeLeastLeft(builds: FitBuild[], id: PrintId): void {
+  let at = -1;
+  for (let i = 0; i < builds.length; i++) {
+    if (builds[i]!.recipe === id && (at < 0 || builds[i]!.remainingS < builds[at]!.remainingS)) at = i;
+  }
+  if (at >= 0) builds.splice(at, 1);
 }
 
 function readLegacyLog(): Save['log'] | null {
@@ -176,13 +222,13 @@ function readLegacyLog(): Save['log'] | null {
   }
 }
 
-function readWal(wal: Wal): { snapshot: Save | null; critical: TaggedEntry[] } {
+function readWal(wal: Wal): { snapshot: Save | null; critical: TaggedEntry[]; newer: boolean } {
   try {
     const r = wal.readTagged();
     // `read` runs the snapshot through migrate already.
-    return { snapshot: (r.snapshot as Save | null) ?? null, critical: r.critical };
+    return { snapshot: (r.snapshot as Save | null) ?? null, critical: r.critical, newer: r.newer === true };
   } catch {
-    return { snapshot: null, critical: [] };
+    return { snapshot: null, critical: [], newer: false };
   }
 }
 
@@ -254,6 +300,9 @@ export async function loadForBootResult(store: SaveStore, wal: Wal, opts: LoadOp
     // Kept in its slot until a save overwrites it if this fails; the notice still says so.
     await tryStore(() => store.keepCorrupt(raw, Date.now()));
   }
+
+  // [v5] The WAL holds a snapshot or entries from a newer build: kept there, untouched, and said.
+  if (w.newer) notice ??= SAVE_NEWER_TEXT;
 
   let best: Save | null = null;
   for (const v of valid) best = newestOf(best, v.save);
