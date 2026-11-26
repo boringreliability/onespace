@@ -29,6 +29,15 @@ export interface JumpGateInput {
   readonly nearest: readonly string[];
 }
 
+/**
+ * The distance of a jump from `from` to `to`, in ly: the one measure the
+ * chart shows and the gate (MapMode.jump) judges, so the two never disagree
+ * (Task 6 review M2). Allocation-free.
+ */
+export function jumpDistanceLy(from: Vec3, to: Vec3): number {
+  return Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+}
+
 const isFiniteVec = (p: Vec3): boolean => Number.isFinite(p[0]) && Number.isFinite(p[1]) && Number.isFinite(p[2]);
 
 /**

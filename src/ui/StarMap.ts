@@ -28,7 +28,7 @@ import { hashSeed, Rng } from '@/math/rng';
 import { jumpEstimateSeconds } from '@/ship/warpTimeline';
 import type { Propellant } from '@/ship/propellant';
 import { jumpPropellantRow } from '@/ship/travelCost'; // [v4-fuel]
-import { NO_DRIVE_CELL_TEXT, NO_JUMP_DRIVE_TEXT, type JumpGate } from '@/game/jumpGate'; // [v5]
+import { NO_DRIVE_CELL_TEXT, NO_JUMP_DRIVE_TEXT, jumpDistanceLy, type JumpGate } from '@/game/jumpGate'; // [v5]
 
 // ---------------------------------------------------------------------------
 // Public interface
@@ -642,10 +642,8 @@ export class StarMap implements GameModule {
         e.luminosity = s.luminosity;
         e.rebind = true;
       }
-      const dx = e.pos[0] - this.originPos[0];
-      const dy = e.pos[1] - this.originPos[1];
-      const dz = e.pos[2] - this.originPos[2];
-      e.distanceLy = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      // The gate's own measure (MapMode.jump): shown and judged agree.
+      e.distanceLy = jumpDistanceLy(this.originPos, e.pos);
       e.matches = this.query.length === 0 || e.name.indexOf(this.query) >= 0;
     }
 

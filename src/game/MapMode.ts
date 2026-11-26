@@ -27,7 +27,7 @@ import type { Universe } from '@/game/Universe';
 import { activeShotName, shotOwnsScene } from '@/game/Shots';
 import { isOriginJump, paidJump } from '@/game/jumpPayment'; // [v4-fuel]
 import { JUMP_NO_SELECTION_HINT } from '@/game/jumpKey';
-import { jumpGate, nearestSystemIds, type JumpGate } from '@/game/jumpGate'; // [v5]
+import { jumpDistanceLy, jumpGate, nearestSystemIds, type JumpGate } from '@/game/jumpGate'; // [v5]
 
 /**
  * Radius of the neighbourhood the chart samples, in light years, and the range
@@ -304,7 +304,7 @@ export class MapMode implements GameModule {
       return;
     }
     const sys = this.universe.system.position;
-    const distanceLy = Math.hypot(stub.position[0] - sys[0], stub.position[1] - sys[1], stub.position[2] - sys[2]);
+    const distanceLy = jumpDistanceLy(sys, stub.position);
     // [v5] Out of the drive's reach: refused before the chart closes, nothing paid.
     const g = this.gate({ id: systemId, distanceLy });
     if (!g.ok) {
