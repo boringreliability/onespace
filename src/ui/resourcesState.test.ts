@@ -52,6 +52,11 @@ import type { ActionState } from '@/game/Mining';
 import { formatKg } from '@/game/miningRules';
 import { CARGO_CAPACITY_KG, JETTISON_STEP_KG, REPAIR_METAL_KG, REPAIR_SILICATE_KG } from '@/ship/cargo';
 import { actionRow } from './actionRows';
+// v5 sub-plan 1, Task 7: the types and tables these sections read (all exist since Tasks 3–4).
+import type { PrinterView } from '@/game/Printer';
+import { refusalText, type BuildRefusal } from '@/ship/printRules';
+import { PART_IDS, PRINT_IDS, RECIPES, costText, partWeightKg, type PartId, type PrintId, type RecipeId } from '@/ship/recipes';
+import { READY_TEXT } from './actionRows';
 
 // -----------------------------------------------------------------------------
 // The module under test, loaded without the type checker following the path.
@@ -652,5 +657,672 @@ describe('open choice 3 — NumpadEnter sets the beam too', () => {
       }
     }
     expect(n).toBe(5 * 32); // precondition: the loop judged every combination
+  });
+});
+
+// =============================================================================
+// v5 sub-plan 1, Task 7 (phase A) — the screen's rules: PARTS, the BUILD
+// column and the printer lines (DESIGN-1 §5.6; Review Focus 13).
+//
+// Assumed surface, beside today's (all new fields optional, so every key and
+// view test above runs unchanged without them):
+//
+//   ResourcesViewInput / ResourcesKeyState += {
+//     parts?: Record<PartId, number>; column?: 'hold' | 'build' (default 'hold');
+//     part?: PartId | null; recipe?: RecipeId; known?: readonly PrintId[];
+//   }
+//   ResourcesViewInput += { refusal?: (id: PrintId) => BuildRefusal | null; printers?: readonly PrinterView[] }
+//   ResourcesView = {
+//     header; hold;                                   // header counts the parts' weight too
+//     parts: { part; text: 'FRAME 1'; selected }[];   // count > 0 only, PART_IDS order
+//     build: { id; label; cost; status; tone; selected }[]; // REFINE, REPAIR, then the known printer rows
+//     printers: string[];                             // 'PRINTER 1  FRAME  62 %' / 'PRINTER 2  IDLE'
+//     column; footer;
+//   }
+//   ResourcesEvent += column | select-part | select-recipe | build | jettison-part
+//
+// Rules chosen here where the brief is silent (assumptions for the owner):
+//  A1. `known` omitted counts as nothing known: BUILD is REFINE and REPAIR only.
+//  A2. `known` is read as a whitelist of PRINT_IDS: the rows follow RECIPES'
+//      order, once each, whatever order or repeats `known` has; a hand id or a
+//      value outside PRINT_IDS in it shows no extra row and never throws.
+//  A3. A `column` that is neither 'hold' nor 'build' counts as 'hold'; `recipe`
+//      omitted counts as REFINE (as a recipe that is not shown does).
+//  A4. Exactly one row is selected in all (the brief: at most one) — the
+//      fallbacks (silicate, REFINE) always leave the cursor on a shown row.
+//  A5. An arrow from a part or recipe that is not shown sends the event to the
+//      row it lands on even when that row is the fallback itself (as today's
+//      corrupt selection becomes one of the four on either arrow): the stale
+//      value is replaced, never kept.
+//  A6. A held ↑/↓ moves as today (in PARTS and BUILD too); a held ←/→ does
+//      nothing (the brief).
+//  A7. A part count that is NaN, negative or Infinity is not shown and not
+//      weighed in the header.
+// =============================================================================
+
+type Column = 'hold' | 'build';
+type Parts = Readonly<Record<PartId, number>>;
+
+interface V5ViewInput extends ViewInput {
+  parts?: Parts;
+  column?: Column;
+  part?: PartId | null;
+  recipe?: RecipeId;
+  known?: readonly PrintId[];
+  refusal?: (id: PrintId) => BuildRefusal | null;
+  printers?: readonly PrinterView[];
+}
+interface PartLine {
+  part: PartId;
+  text: string;
+  selected: boolean;
+}
+interface BuildLine {
+  id: RecipeId;
+  label: string;
+  cost: string;
+  status: string;
+  tone: Tone;
+  selected: boolean;
+}
+interface V5View {
+  header: string;
+  hold: readonly HoldLine[];
+  parts: readonly PartLine[];
+  build: readonly BuildLine[];
+  printers: readonly string[];
+  column: Column;
+  footer: string;
+}
+type V5Event =
+  | Event
+  | { kind: 'column'; column: Column }
+  | { kind: 'select-part'; part: PartId }
+  | { kind: 'select-recipe'; recipe: RecipeId }
+  | { kind: 'build'; recipe: PrintId }
+  | { kind: 'jettison-part'; part: PartId; count: number };
+interface V5KeyState {
+  selected: Resource;
+  cargo: Cargo4;
+  parts?: Parts;
+  column?: Column;
+  part?: PartId | null;
+  recipe?: RecipeId;
+  known?: readonly PrintId[];
+}
+interface V5KeyOut {
+  event: V5Event | null;
+  preventDefault: boolean;
+}
+
+const NEW_FOOTER = '↑↓ SELECT   ←→ COLUMN   ENTER BEAM / BUILD   O JETTISON   SHIFT+O ALL   I CLOSE';
+
+/** The view without a shape check: for the header, which exists today. */
+function viewAny(s: V5ViewInput): V5View {
+  return need('resourcesView')(s) as unknown as V5View;
+}
+
+/** The view, with the new fields checked first so a failure names what is missing. */
+function view5(s: V5ViewInput): V5View {
+  const v = viewAny(s) as Partial<V5View>;
+  for (const f of ['parts', 'build', 'printers'] as const) {
+    if (!Array.isArray(v[f])) throw new Error(`resourcesView does not return ${f} yet (Task 7)`);
+  }
+  if (v.column === undefined) throw new Error('resourcesView does not return column yet (Task 7)');
+  return v as V5View;
+}
+
+function key5(k: KeyIn, s: V5KeyState): V5KeyOut {
+  return need('resourcesKey')(k, s) as unknown as V5KeyOut;
+}
+
+// printRows.ts (Task 7) — the one source of a printer's words.
+interface PrintRowsMod {
+  printStatusText?: (v: PrinterView) => string;
+}
+let printRowsMod: PrintRowsMod = {};
+beforeAll(async () => {
+  const path = './printRows';
+  printRowsMod = (await import(/* @vite-ignore */ path).catch(() => ({}))) as PrintRowsMod;
+});
+function printStatusText(v: PrinterView): string {
+  if (printRowsMod.printStatusText === undefined) throw new Error('src/ui/printRows.ts does not export printStatusText yet');
+  return printRowsMod.printStatusText(v);
+}
+
+const parts = (o: Partial<Record<PartId, number>> = {}): Parts => ({ frame: 0, circuit: 0, coil: 0, ...o });
+const input5 = (o: Partial<V5ViewInput> = {}): V5ViewInput => ({ ...input(), ...o });
+const printer = (o: Partial<PrinterView> = {}): PrinterView => ({ slot: 0, recipe: null, progress: 0, waiting: false, ...o });
+const allowAll = (): BuildRefusal | null => null;
+
+/** The sketch in DESIGN-1 §5.6. */
+const SKETCH_V5 = {
+  cargo: cargo({ ice: 1000, rare: 0, metal: 1800, silicate: 400 }),
+  parts: parts({ frame: 1 }),
+};
+const SKETCH_REFUSALS: Readonly<Record<PrintId, BuildRefusal | null>> = {
+  frame: { reason: 'printer-busy' },
+  circuit: { reason: 'need', item: 'rare' },
+  coil: { reason: 'need', item: 'rare' },
+  'cargo-bay': { reason: 'need', item: 'frame' },
+  'tank-section': { reason: 'need', item: 'frame' },
+  'beam-emitter': { reason: 'need', item: 'coil' },
+  printer: { reason: 'need', item: 'frame' },
+  'jump-drive': { reason: 'need', item: 'frame' },
+};
+
+function selectedRows(v: V5View): string[] {
+  return [
+    ...v.hold.filter((l) => l.selected).map((l) => `hold:${l.resource}`),
+    ...v.parts.filter((l) => l.selected).map((l) => `part:${l.part}`),
+    ...v.build.filter((l) => l.selected).map((l) => `build:${l.id}`),
+  ];
+}
+
+const O = letter('O');
+const I = letter('I');
+const ev = (event: V5Event): V5KeyOut => ({ event, preventDefault: true });
+
+describe('v5 Task 7 — the sketch (DESIGN-1 §5.6)', () => {
+  it('Given the sketch\'s state, Then the header is HOLD 3 600 / 8 000 KG, PARTS has FRAME 1, BUILD has the ten RECIPES rows with label and price, the printer line is PRINTER 1  FRAME  62 %, and the footer is word for word', () => {
+    expect(partWeightKg('frame')).toBe(400); // precondition: 3 200 raw + one FRAME
+    expect(RECIPES).toHaveLength(10); // precondition
+    expect(actionRow('repair', blocked('nothing-to-repair')).text).toBe('TANK UNDAMAGED'); // precondition: the sketch's REPAIR
+    const v = view5(
+      input5({
+        ...SKETCH_V5,
+        known: PRINT_IDS,
+        refusal: (id) => SKETCH_REFUSALS[id],
+        printers: [printer({ recipe: 'frame', progress: 0.629 })],
+        refine: ready,
+        repair: blocked('nothing-to-repair'),
+      }),
+    );
+    expect(v.header).toBe('HOLD 3 600 / 8 000 KG');
+    expect(v.parts.map((p) => [p.part, p.text])).toEqual([['frame', 'FRAME 1']]);
+    expect(v.build.map((b) => b.id)).toEqual(RECIPES.map((r) => r.id));
+    expect(v.build.map((b) => [b.label, b.cost])).toEqual(RECIPES.map((r) => [r.name, costText(r)]));
+    expect(v.build.map((b) => [b.label, b.status])).toEqual([
+      ['REFINE', '▸ READY'],
+      ['REPAIR', 'TANK UNDAMAGED'],
+      ['FRAME', 'PRINTER BUSY'],
+      ['CIRCUIT', 'NEED RARE'],
+      ['COIL', 'NEED RARE'],
+      ['CARGO BAY', 'NEED FRAME'],
+      ['TANK SECTION', 'NEED FRAME'],
+      ['BEAM EMITTER', 'NEED COIL'],
+      ['PRINTER', 'NEED FRAME'],
+      ['JUMP DRIVE', 'NEED FRAME'],
+    ]);
+    expect(v.printers).toEqual(['PRINTER 1  FRAME  62 %']);
+    expect(v.column).toBe('hold');
+    expect(v.footer).toBe(NEW_FOOTER);
+  });
+});
+
+describe('v5 Task 7 — the HOLD header weighs the parts too (review note: today it sums the raw snapshot only)', () => {
+  it('Given 3 200 kg raw and one FRAME (400 kg), Then the header is HOLD 3 600 / 8 000 KG', () => {
+    expect(partWeightKg('frame')).toBe(400); // precondition
+    expect(viewAny(input5({ cargo: SKETCH_V5.cargo, parts: parts({ frame: 1 }) })).header).toBe('HOLD 3 600 / 8 000 KG');
+  });
+
+  it('Given no raw and two CIRCUIT and one COIL, Then the header is their weight, read from partWeightKg (HOLD 980 / 8 000 KG)', () => {
+    expect(2 * partWeightKg('circuit') + partWeightKg('coil')).toBe(980); // precondition
+    expect(viewAny(input5({ parts: parts({ circuit: 2, coil: 1 }) })).header).toBe('HOLD 980 / 8 000 KG');
+  });
+
+  it.each([
+    ['NaN', Number.NaN],
+    ['negative', -2],
+    ['Infinity', Number.POSITIVE_INFINITY],
+  ])('Given a FRAME count that is %s, Then the header does not weigh it (A7)', (_label, n) => {
+    expect(viewAny(input5({ cargo: cargo({ metal: 1000 }), parts: parts({ frame: n, coil: 1 }) })).header).toBe(
+      `HOLD ${formatKg(1000 + partWeightKg('coil'))} / 8 000 KG`,
+    );
+  });
+});
+
+describe('v5 Task 7 — PARTS', () => {
+  it('Given parts in the hold, Then PARTS lists only counts above 0, in PART_IDS order, as NAME COUNT', () => {
+    expect(PART_IDS).toEqual(['frame', 'circuit', 'coil']); // precondition
+    const v = view5(input5({ parts: parts({ coil: 2, frame: 1, circuit: 3 }) }));
+    expect(v.parts.map((p) => [p.part, p.text])).toEqual([
+      ['frame', 'FRAME 1'],
+      ['circuit', 'CIRCUIT 3'],
+      ['coil', 'COIL 2'],
+    ]);
+    const w = view5(input5({ parts: parts({ coil: 2 }) }));
+    expect(w.parts.map((p) => p.text)).toEqual(['COIL 2']);
+  });
+
+  it('Given no parts (omitted, or all 0), Then PARTS is empty', () => {
+    expect(view5(input5()).parts).toEqual([]);
+    expect(view5(input5({ parts: parts() })).parts).toEqual([]);
+  });
+
+  it.each([
+    ['NaN', Number.NaN],
+    ['negative', -1],
+    ['Infinity', Number.POSITIVE_INFINITY],
+  ])('Given a FRAME count that is %s, Then no FRAME line is shown (A7)', (_label, n) => {
+    expect(view5(input5({ parts: parts({ frame: n }) })).parts).toEqual([]);
+  });
+});
+
+describe('v5 Task 7 — BUILD rows', () => {
+  it.each<BuildRefusal>([
+    { reason: 'unknown' },
+    { reason: 'cap' },
+    { reason: 'need', item: 'metal' },
+    { reason: 'need', item: 'frame' },
+    { reason: 'hold-full' },
+    { reason: 'printer-busy' },
+  ])('Given the refusal $reason for every printer row, Then each printer row says refusalText of it, tone blocked', (r) => {
+    const v = view5(input5({ known: PRINT_IDS, refusal: () => r }));
+    const rows = v.build.filter((b) => (PRINT_IDS as readonly string[]).includes(b.id));
+    expect(rows).toHaveLength(PRINT_IDS.length);
+    for (const b of rows) {
+      expect(b.status, b.id).toBe(refusalText(r));
+      expect(b.tone, b.id).toBe('blocked');
+    }
+  });
+
+  it('Given refusal null, Then a printer row says ▸ READY (READY_TEXT), tone ready', () => {
+    expect(READY_TEXT).toBe('▸ READY'); // precondition
+    const v = view5(input5({ known: ['frame'], refusal: allowAll }));
+    const frame = v.build.find((b) => b.id === 'frame')!;
+    expect([frame.status, frame.tone]).toEqual([READY_TEXT, 'ready']);
+  });
+
+  it('Given a refusal that differs per recipe, Then each printer row reads refusal(its own id) — no swap', () => {
+    const byId = (id: PrintId): BuildRefusal | null => (PRINT_IDS.indexOf(id) % 2 === 0 ? null : { reason: 'need', item: 'metal' });
+    const v = view5(input5({ known: PRINT_IDS, refusal: byId }));
+    for (const id of PRINT_IDS) {
+      const row = v.build.find((b) => b.id === id)!;
+      const r = byId(id);
+      expect(row.status, id).toBe(r === null ? READY_TEXT : refusalText(r));
+      expect(row.tone, id).toBe(r === null ? 'ready' : 'blocked');
+    }
+  });
+
+  it.each([
+    { tone: 'ready' as Tone, refine: ready, repair: ready },
+    { tone: 'blocked' as Tone, refine: blocked('tank-full'), repair: blocked('insufficient') },
+    { tone: 'running' as Tone, refine: timed(5.2, 0.35), repair: timed(9.01, 0.1) },
+  ])('Given refine and repair $tone and every printer row refused, Then REFINE and REPAIR still say what actionRow says (text and tone)', ({ refine, repair, tone }) => {
+    expect(actionRow('refine', refine).tone).toBe(tone); // precondition
+    const v = view5(input5({ refine, repair, known: PRINT_IDS, refusal: () => ({ reason: 'printer-busy' }) }));
+    expect(v.build.slice(0, 2).map((b) => [b.id, b.label, b.status, b.tone])).toEqual([
+      ['refine', 'REFINE', actionRow('refine', refine).text, actionRow('refine', refine).tone],
+      ['repair', 'REPAIR', actionRow('repair', repair).text, actionRow('repair', repair).tone],
+    ]);
+  });
+
+  it('Given only FRAME and JUMP DRIVE known, Then BUILD is REFINE, REPAIR, FRAME, JUMP DRIVE: an unknown recipe is not shown', () => {
+    const v = view5(input5({ known: ['jump-drive', 'frame'], refusal: allowAll }));
+    expect(v.build.map((b) => b.id)).toEqual(['refine', 'repair', 'frame', 'jump-drive']);
+  });
+
+  it('Given known empty, or omitted (A1), Then BUILD is REFINE and REPAIR only', () => {
+    expect(view5(input5({ known: [], refusal: allowAll })).build.map((b) => b.id)).toEqual(['refine', 'repair']);
+    expect(view5(input5()).build.map((b) => b.id)).toEqual(['refine', 'repair']);
+  });
+
+  it('Given known with repeats, a hand id and values outside PRINT_IDS (A2), Then the rows follow RECIPES\' order once each, and nothing throws', () => {
+    const known = ['coil', 'frame', 'frame', 'refine', 'warp', '__proto__', 'coil'] as unknown as readonly PrintId[];
+    const v = view5(input5({ known, refusal: allowAll }));
+    expect(v.build.map((b) => b.id)).toEqual(['refine', 'repair', 'frame', 'coil']);
+  });
+
+  it('Given column build and a recipe that is not known (COIL with only FRAME known), Then it cannot be marked: REFINE is the one selected row', () => {
+    const v = view5(input5({ column: 'build', recipe: 'coil', known: ['frame'], refusal: allowAll }));
+    expect(v.build.some((b) => b.id === 'coil')).toBe(false);
+    expect(selectedRows(v)).toEqual(['build:refine']);
+  });
+});
+
+describe('v5 Task 7 — printer lines', () => {
+  it('Given printer 1 at FRAME 0.629 and printer 2 idle, Then PRINTER 1  FRAME  62 % and PRINTER 2  IDLE', () => {
+    const v = view5(input5({ printers: [printer({ recipe: 'frame', progress: 0.629 }), printer({ slot: 1 })] }));
+    expect(v.printers).toEqual(['PRINTER 1  FRAME  62 %', 'PRINTER 2  IDLE']);
+  });
+
+  it('Given printer 1 waiting with a finished COIL, Then PRINTER 1  COIL  HOLD FULL — from PrinterView.waiting, not from a log line', () => {
+    const v = view5(input5({ printers: [printer({ recipe: 'coil', progress: 1, waiting: true })] }));
+    expect(v.printers).toEqual(['PRINTER 1  COIL  HOLD FULL']);
+    const w = view5(input5({ printers: [printer({ recipe: 'coil', progress: 1, waiting: false })] }));
+    expect(w.printers[0]).not.toContain('HOLD FULL');
+  });
+
+  it('Given printStatusText for 0.629, Then it is FRAME  62 %', () => {
+    expect(printStatusText(printer({ recipe: 'frame', progress: 0.629 }))).toBe('FRAME  62 %');
+  });
+
+  it('Given any printer, Then its line is PRINTER n plus printStatusText (one source), or IDLE when that is empty', () => {
+    const slots = [
+      printer({ slot: 0, recipe: 'circuit', progress: 0.25 }),
+      printer({ slot: 1, recipe: 'frame', progress: 1, waiting: true }),
+      printer({ slot: 2 }),
+    ];
+    const v = view5(input5({ printers: slots }));
+    expect(v.printers).toEqual(slots.map((s) => `PRINTER ${s.slot + 1}  ${printStatusText(s) || 'IDLE'}`));
+  });
+
+  it('Given no printers (omitted or empty), Then no printer lines', () => {
+    expect(view5(input5()).printers).toEqual([]);
+    expect(view5(input5({ printers: [] })).printers).toEqual([]);
+  });
+});
+
+describe('v5 Task 7 — column and the one selected row', () => {
+  it('Given column omitted, build, or a corrupt value (A3), Then the view\'s column is hold, build, hold', () => {
+    expect(view5(input5()).column).toBe('hold');
+    expect(view5(input5({ column: 'build' })).column).toBe('build');
+    expect(view5(input5({ column: 'gold' as unknown as Column })).column).toBe('hold');
+  });
+
+  it.each<[string, string, Partial<V5ViewInput>]>([
+    ['hold, metal', 'hold:metal', { column: 'hold', selected: 'metal', part: null, parts: parts({ frame: 1 }) }],
+    ['hold, CIRCUIT shown', 'part:circuit', { column: 'hold', selected: 'metal', part: 'circuit', parts: parts({ circuit: 2 }) }],
+    ['hold, FRAME with 0 FRAME (Review Focus 13)', 'hold:silicate', { column: 'hold', selected: 'ice', part: 'frame', parts: parts({ coil: 1 }) }],
+    ['build, CARGO BAY known', 'build:cargo-bay', { column: 'build', recipe: 'cargo-bay', known: PRINT_IDS }],
+    ['build, COIL not known', 'build:refine', { column: 'build', recipe: 'coil', known: ['frame'] }],
+    ['build, recipe omitted (A3)', 'build:refine', { column: 'build', known: PRINT_IDS }],
+    ['build, a part marked in HOLD', 'build:repair', { column: 'build', recipe: 'repair', selected: 'metal', part: 'frame', parts: parts({ frame: 2 }), known: PRINT_IDS }],
+  ])('Given %s, Then exactly one row in all is selected (A4): %s', (_label, want, o) => {
+    const v = view5(input5({ refusal: allowAll, ...o }));
+    expect(selectedRows(v)).toEqual([want]);
+  });
+});
+
+describe('v5 Task 7 — keys: ←→ column', () => {
+  const s = (o: Partial<V5KeyState> = {}): V5KeyState => ({ selected: 'ice', cargo: SKETCH, ...o });
+
+  it('Given HOLD (default or named), When ArrowRight (plain or with Shift), Then column build', () => {
+    expect(key5(key('ArrowRight'), s())).toEqual(ev({ kind: 'column', column: 'build' }));
+    expect(key5(key('ArrowRight'), s({ column: 'hold' }))).toEqual(ev({ kind: 'column', column: 'build' }));
+    expect(key5(key('ArrowRight', { shift: true }), s({ column: 'hold' }))).toEqual(ev({ kind: 'column', column: 'build' }));
+  });
+
+  it('Given BUILD, When ArrowLeft, Then column hold', () => {
+    expect(key5(key('ArrowLeft'), s({ column: 'build' }))).toEqual(ev({ kind: 'column', column: 'hold' }));
+  });
+
+  it('Given a corrupt column (A3), When ArrowRight, Then column build (it counted as hold)', () => {
+    expect(key5(key('ArrowRight'), s({ column: 'gold' as unknown as Column }))).toEqual(ev({ kind: 'column', column: 'build' }));
+  });
+
+  // Lock tests: these pass today and must keep passing.
+  it('Given BUILD, When ArrowRight, Then nothing (it stands there) — kept from the browser', () => {
+    expect(key5(key('ArrowRight'), s({ column: 'build' }))).toEqual(NONE);
+  });
+
+  it('Given HOLD, When ArrowLeft, Then nothing (it stands there) — kept from the browser', () => {
+    expect(key5(key('ArrowLeft'), s({ column: 'hold' }))).toEqual(NONE);
+  });
+
+  it('Given a held ArrowRight from HOLD or a held ArrowLeft from BUILD, Then nothing — kept from the browser', () => {
+    expect(key5(key('ArrowRight', { repeat: true }), s({ column: 'hold' }))).toEqual(NONE);
+    expect(key5(key('ArrowLeft', { repeat: true }), s({ column: 'build' }))).toEqual(NONE);
+  });
+
+  it('Given Alt+ArrowRight or Ctrl+ArrowLeft, Then the browser\'s: no event, default kept', () => {
+    expect(key5(key('ArrowRight', { alt: true }), s())).toEqual(BROWSER);
+    expect(key5(key('ArrowLeft', { ctrl: true }), s({ column: 'build' }))).toEqual(BROWSER);
+  });
+});
+
+describe('v5 Task 7 — keys: ↑↓ in HOLD runs on into the shown parts', () => {
+  const withParts = (o: Partial<V5KeyState> = {}): V5KeyState => ({ selected: 'silicate', cargo: SKETCH, parts: parts({ frame: 1, coil: 2 }), part: null, ...o });
+
+  it('Given FRAME and COIL in the hold, When ArrowDown from silicate, Then select-part frame; from FRAME, coil (CIRCUIT, not held, is skipped); from COIL, nothing', () => {
+    expect(key5(key('ArrowDown'), withParts())).toEqual(ev({ kind: 'select-part', part: 'frame' }));
+    expect(key5(key('ArrowDown'), withParts({ part: 'frame' }))).toEqual(ev({ kind: 'select-part', part: 'coil' }));
+    expect(key5(key('ArrowDown'), withParts({ part: 'coil' }))).toEqual(NONE);
+  });
+
+  it('Given FRAME and COIL in the hold, When ArrowUp from COIL, Then select-part frame; from FRAME, select silicate', () => {
+    expect(key5(key('ArrowUp'), withParts({ part: 'coil' }))).toEqual(ev({ kind: 'select-part', part: 'frame' }));
+    expect(key5(key('ArrowUp'), withParts({ part: 'frame', selected: 'ice' }))).toEqual(ev({ kind: 'select', resource: 'silicate' }));
+  });
+
+  it('Given a held ArrowDown from silicate with FRAME in the hold (A6), Then it moves on: select-part frame', () => {
+    expect(key5(key('ArrowDown', { repeat: true }), withParts())).toEqual(ev({ kind: 'select-part', part: 'frame' }));
+  });
+
+  // Lock test: passes today.
+  it('Given no parts, When ArrowDown from silicate, Then it stays on silicate', () => {
+    expect(key5(key('ArrowDown'), { selected: 'silicate', cargo: SKETCH, parts: parts(), part: null })).toEqual(NONE);
+    expect(key5(key('ArrowDown'), { selected: 'silicate', cargo: SKETCH })).toEqual(NONE);
+  });
+
+  it('Given FRAME marked with 0 FRAME held (it counts as silicate, A5), When ArrowDown, Then select silicate (the stale mark is replaced); When ArrowUp, Then select metal', () => {
+    const st = { selected: 'ice' as Resource, cargo: SKETCH, parts: parts({ coil: 0 }), part: 'frame' as PartId };
+    expect(key5(key('ArrowDown'), st)).toEqual(ev({ kind: 'select', resource: 'silicate' }));
+    expect(key5(key('ArrowUp'), st)).toEqual(ev({ kind: 'select', resource: 'metal' }));
+  });
+});
+
+describe('v5 Task 7 — keys: ↑↓ in BUILD runs over the shown rows', () => {
+  const b = (o: Partial<V5KeyState> = {}): V5KeyState => ({ selected: 'ice', cargo: SKETCH, column: 'build', recipe: 'refine', known: PRINT_IDS, ...o });
+
+  it('Given every recipe known, When ArrowDown again and again from REFINE, Then each next row in RECIPES\' order down to JUMP DRIVE, and no further', () => {
+    const seen: RecipeId[] = [];
+    let at: RecipeId = 'refine';
+    for (let i = 0; i < 20; i++) {
+      const out = key5(key('ArrowDown'), b({ recipe: at }));
+      if (out.event === null) break;
+      expect(out.event.kind).toBe('select-recipe');
+      at = (out.event as { recipe: RecipeId }).recipe;
+      seen.push(at);
+    }
+    expect(seen).toEqual(RECIPES.slice(1).map((r) => r.id));
+    expect(key5(key('ArrowDown'), b({ recipe: 'jump-drive' }))).toEqual(NONE);
+  });
+
+  it('Given BUILD, When ArrowUp from REFINE, Then nothing; from FRAME, REPAIR', () => {
+    expect(key5(key('ArrowUp'), b())).toEqual(NONE);
+    expect(key5(key('ArrowUp'), b({ recipe: 'frame' }))).toEqual(ev({ kind: 'select-recipe', recipe: 'repair' }));
+  });
+
+  it('Given only FRAME and JUMP DRIVE known, When ArrowDown from REPAIR and from FRAME, Then FRAME, then JUMP DRIVE (the unknown are skipped)', () => {
+    const st = (recipe: RecipeId) => b({ recipe, known: ['frame', 'jump-drive'] });
+    expect(key5(key('ArrowDown'), st('repair'))).toEqual(ev({ kind: 'select-recipe', recipe: 'frame' }));
+    expect(key5(key('ArrowDown'), st('frame'))).toEqual(ev({ kind: 'select-recipe', recipe: 'jump-drive' }));
+    expect(key5(key('ArrowDown'), st('jump-drive'))).toEqual(NONE);
+  });
+
+  it('Given known omitted (A1), When ArrowDown from REFINE, Then REPAIR; from REPAIR, nothing', () => {
+    const st = (recipe: RecipeId): V5KeyState => ({ selected: 'ice', cargo: SKETCH, column: 'build', recipe });
+    expect(key5(key('ArrowDown'), st('refine'))).toEqual(ev({ kind: 'select-recipe', recipe: 'repair' }));
+    expect(key5(key('ArrowDown'), st('repair'))).toEqual(NONE);
+  });
+
+  it('Given COIL marked but only FRAME known (it counts as REFINE, A5), When ArrowDown, Then REPAIR; When ArrowUp, Then select-recipe refine (the stale mark is replaced)', () => {
+    const st = b({ recipe: 'coil', known: ['frame'] });
+    expect(key5(key('ArrowDown'), st)).toEqual(ev({ kind: 'select-recipe', recipe: 'repair' }));
+    expect(key5(key('ArrowUp'), st)).toEqual(ev({ kind: 'select-recipe', recipe: 'refine' }));
+  });
+
+  it('Given a held ArrowDown in BUILD (A6), Then it moves as a plain one', () => {
+    expect(key5(key('ArrowDown', { repeat: true }), b({ recipe: 'repair' }))).toEqual(ev({ kind: 'select-recipe', recipe: 'frame' }));
+  });
+
+  it('Given BUILD with FRAME marked in HOLD, When ArrowDown or ArrowUp, Then the event is about BUILD only (never select or select-part)', () => {
+    for (const code of ['ArrowDown', 'ArrowUp']) {
+      const out = key5(key(code), b({ recipe: 'frame', selected: 'metal', part: 'frame', parts: parts({ frame: 2 }) }));
+      expect(out.event?.kind, code).toBe('select-recipe');
+    }
+  });
+});
+
+describe('v5 Task 7 — keys: Enter', () => {
+  const b = (recipe: RecipeId, o: Partial<V5KeyState> = {}): V5KeyState => ({ selected: 'ice', cargo: SKETCH, column: 'build', recipe, known: PRINT_IDS, ...o });
+
+  it('Given BUILD on FRAME, When Enter or NumpadEnter, Then build frame', () => {
+    expect(key5(key('Enter'), b('frame'))).toEqual(ev({ kind: 'build', recipe: 'frame' }));
+    expect(key5(key('NumpadEnter'), b('frame'))).toEqual(ev({ kind: 'build', recipe: 'frame' }));
+  });
+
+  it.each(PRINT_IDS)('Given BUILD on the known printer row %s, When Enter, Then build it (also when it would be refused: the printer answers)', (id) => {
+    expect(key5(key('Enter'), b(id))).toEqual(ev({ kind: 'build', recipe: id }));
+  });
+
+  it.each(['refine', 'repair'] as const)('Given BUILD on %s, When Enter, Then nothing — kept from the browser', (id) => {
+    expect(key5(key('Enter'), b(id))).toEqual(NONE);
+    expect(key5(key('NumpadEnter'), b(id))).toEqual(NONE);
+  });
+
+  it('Given BUILD on FRAME, When Enter is held, Then nothing', () => {
+    expect(key5(key('Enter', { repeat: true }), b('frame'))).toEqual(NONE);
+  });
+
+  it('Given BUILD on a recipe that is not known (COIL, only FRAME known), When Enter, Then nothing (Review Focus 13)', () => {
+    expect(key5(key('Enter'), b('coil', { known: ['frame'] }))).toEqual(NONE);
+  });
+
+  it('Given HOLD on the FRAME part row, When Enter, Then nothing — kept from the browser', () => {
+    expect(key5(key('Enter'), { selected: 'metal', cargo: SKETCH, parts: parts({ frame: 1 }), part: 'frame', column: 'hold' })).toEqual(NONE);
+  });
+
+  it('Given HOLD on metal with the new fields given, When Enter, Then beam metal, as today', () => {
+    expect(key5(key('Enter'), { selected: 'metal', cargo: SKETCH, parts: parts({ frame: 1 }), part: null, column: 'hold', recipe: 'frame', known: PRINT_IDS })).toEqual(
+      ev({ kind: 'beam', resource: 'metal' }),
+    );
+  });
+
+  it('Review Focus 13: Given FRAME marked with 0 FRAME held, When Enter, Then the beam is set to silicate', () => {
+    expect(key5(key('Enter'), { selected: 'ice', cargo: SKETCH, parts: parts(), part: 'frame' })).toEqual(ev({ kind: 'beam', resource: 'silicate' }));
+  });
+});
+
+describe('v5 Task 7 — keys: O jettisons a part', () => {
+  const p = (o: Partial<V5KeyState> = {}): V5KeyState => ({ selected: 'ice', cargo: cargo({ ice: 5000, silicate: 500 }), parts: parts({ frame: 3 }), part: 'frame', column: 'hold', ...o });
+
+  it('Given HOLD on FRAME (3 held), When O, Then jettison-part frame 1', () => {
+    expect(key5(key(O), p())).toEqual(ev({ kind: 'jettison-part', part: 'frame', count: 1 }));
+  });
+
+  it('Given HOLD on FRAME (3 held), When Shift+O, Then jettison-part frame 3 (the whole count)', () => {
+    expect(key5(key(O, { shift: true }), p())).toEqual(ev({ kind: 'jettison-part', part: 'frame', count: 3 }));
+  });
+
+  it('Given HOLD on FRAME, When O is held, Then nothing', () => {
+    expect(key5(key(O, { repeat: true }), p())).toEqual(NONE);
+    expect(key5(key(O, { repeat: true, shift: true }), p())).toEqual(NONE);
+  });
+
+  it('Given BUILD (ice with 5 000 kg marked in HOLD), When O or Shift+O, Then nothing', () => {
+    const st = p({ part: null, column: 'build', recipe: 'frame', known: PRINT_IDS });
+    expect(key5(key(O), st)).toEqual(NONE);
+    expect(key5(key(O, { shift: true }), st)).toEqual(NONE);
+  });
+
+  it('Review Focus 13: Given FRAME marked with 0 FRAME held and 500 kg silicate, When O / Shift+O, Then silicate is jettisoned (the step / all 500 kg) — never a part', () => {
+    const st = p({ parts: parts() });
+    expect(key5(key(O), st)).toEqual(ev({ kind: 'jettison', resource: 'silicate', kg: JETTISON_STEP_KG }));
+    expect(key5(key(O, { shift: true }), st)).toEqual(ev({ kind: 'jettison', resource: 'silicate', kg: 500 }));
+  });
+
+  it('Given FRAME marked with 0 FRAME held and no silicate, When Shift+O, Then nothing (nothing of silicate)', () => {
+    expect(key5(key(O, { shift: true }), p({ parts: parts(), cargo: cargo({ ice: 5000 }) }))).toEqual(NONE);
+  });
+
+  it('Given HOLD on ice with the new fields given, When O, Then jettison ice as today', () => {
+    expect(key5(key(O), p({ part: null }))).toEqual(ev({ kind: 'jettison', resource: 'ice', kg: JETTISON_STEP_KG }));
+  });
+});
+
+describe('v5 Task 7 — keys: the rest is unchanged in BUILD', () => {
+  const st: V5KeyState = { selected: 'ice', cargo: SKETCH, column: 'build', recipe: 'frame', known: PRINT_IDS };
+
+  // Lock tests: pass today.
+  it.each([
+    ['I', key(I)],
+    ['Escape', key('Escape')],
+  ])('Given BUILD, When %s, Then close', (_label, k) => {
+    expect(key5(k, st)).toEqual(ev({ kind: 'close' }));
+  });
+
+  it('Given BUILD, Then every other key (no arrows) gives no event, kept from the browser', () => {
+    for (const code of OTHER_KEYS.filter((c) => !c.startsWith('Arrow'))) expect(key5(key(code), st), code).toEqual(NONE);
+  });
+
+  it('Given the new fields at their defaults, Then every key but ArrowRight answers exactly as without them', () => {
+    const codes = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'Enter', 'NumpadEnter', O, I, 'Escape', letter('J'), 'F5'];
+    let n = 0;
+    for (const selected of [...SCREEN_ORDER, GOLD]) {
+      for (const code of codes) {
+        for (const shift of [false, true]) {
+          const k = key(code, { shift });
+          const plain = { selected, cargo: SKETCH };
+          const full: V5KeyState = { ...plain, parts: parts(), part: null, column: 'hold', recipe: 'refine', known: [] };
+          expect(key5(k, full), `${String(selected)} ${code} ${shift}`).toEqual(key5(k, plain));
+          n++;
+        }
+      }
+    }
+    expect(n).toBe(5 * codes.length * 2); // precondition: every combination judged
+  });
+
+  it('Given frozen state with the new fields, When every screen key is read, Then nothing in it is changed', () => {
+    const s = Object.freeze({
+      selected: 'metal' as Resource,
+      cargo: Object.freeze({ ...SKETCH }),
+      parts: Object.freeze(parts({ frame: 2 })),
+      part: 'frame' as PartId,
+      column: 'build' as Column,
+      recipe: 'coil' as RecipeId,
+      known: Object.freeze([...PRINT_IDS]),
+    });
+    const before = JSON.stringify(s);
+    for (const code of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', O]) {
+      key5(key(code), s);
+      key5(key(code, { shift: true }), s);
+    }
+    expect(JSON.stringify(s)).toBe(before);
+  });
+});
+
+describe('v5 Task 7 — keys: every event names a row that is shown (Review Focus 13, whitelist)', () => {
+  it('Given valid and corrupt marks in both columns, Then a part in an event is a held part of PART_IDS, and a recipe is REFINE, REPAIR or a known print id', () => {
+    const k = need('resourcesKey');
+    const held = parts({ frame: 2 });
+    const known: readonly PrintId[] = ['frame', 'jump-drive'];
+    const partsMarks = ['frame', 'circuit', 'gold', '__proto__', null] as unknown as readonly (PartId | null)[];
+    const recipeMarks = ['refine', 'frame', 'coil', 'warp', 'constructor'] as unknown as readonly RecipeId[];
+    const codes = [key('ArrowUp'), key('ArrowDown'), key('ArrowLeft'), key('ArrowRight'), key('Enter'), key(O), key(O, { shift: true })];
+    let partEvents = 0;
+    let recipeEvents = 0;
+    for (const column of ['hold', 'build'] as const) {
+      for (const part of partsMarks) {
+        for (const recipe of recipeMarks) {
+          for (const c of codes) {
+            const s: V5KeyState = { selected: 'silicate', cargo: SKETCH, parts: held, part, column, recipe, known };
+            const out = k(c, s) as unknown as V5KeyOut;
+            const e = out.event as Record<string, unknown> | null;
+            const where = `${column} ${String(part)} ${String(recipe)} ${c.code}${c.shift ? '+shift' : ''}`;
+            if (e && 'part' in e) {
+              partEvents++;
+              expect(e.part, where).toBe('frame');
+            }
+            if (e && 'recipe' in e) {
+              recipeEvents++;
+              expect(['refine', 'repair', ...known], where).toContain(e.recipe);
+              if (e.kind === 'build') expect(known, where).toContain(e.recipe);
+            }
+          }
+        }
+      }
+    }
+    expect(partEvents, 'precondition: some events named a part').toBeGreaterThan(0);
+    expect(recipeEvents, 'precondition: some events named a recipe').toBeGreaterThan(0);
+  });
+});
+
+describe('v5 Task 7 — USES and Use are gone', () => {
+  it('Given resourcesState, Then it no longer exports USES (BUILD reads RECIPES)', () => {
+    need('resourcesView'); // the module loaded
+    expect(mod.USES, 'USES must be removed (Task 7)').toBeUndefined();
   });
 });
