@@ -339,9 +339,9 @@ function screenGame(o: GameOpts = {}) {
 // =============================================================================
 
 describe('the screen\'s fixed texts (plan Global Constraints: title and columns verbatim)', () => {
-  it('Given Resources.ts, Then the title is RESOURCES and the columns are HOLD, BEAM, USES in that order', () => {
+  it('Given Resources.ts, Then the title is RESOURCES and the columns are HOLD, BEAM, BUILD in that order', () => {
     expect(need('RESOURCES_TITLE')).toBe('RESOURCES');
-    expect([...need('RESOURCES_COLUMNS')]).toEqual(['HOLD', 'BEAM', 'USES']);
+    expect([...need('RESOURCES_COLUMNS')]).toEqual(['HOLD', 'BEAM', 'BUILD']);
   });
 
   it('Given Resources.ts, Then the DOM draws from the title and column constants and from resourcesView / resourcesKey (one source for every text)', () => {
