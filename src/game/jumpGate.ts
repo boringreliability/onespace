@@ -1,0 +1,67 @@
+/**
+ * [v5] The one jump gate (DESIGN-1 §3): the single answer to "may this ship
+ * jump there?", asked by `J`, the chart's Enter and `MapMode.jump`.
+ *
+ * Without a drive nothing is in reach. With one, a system is in reach when it
+ * is among the `ALWAYS_IN_RANGE` nearest (so a short drive never strands a
+ * ship) or no farther than the drive's range. Pure: no DOM, no state.
+ */
+
+type Vec3 = readonly [number, number, number];
+
+export const NO_JUMP_DRIVE_TEXT = 'NO JUMP DRIVE';
+/** The chart's cost cell for a hull without a drive. */
+export const NO_DRIVE_CELL_TEXT = 'NO DRIVE';
+/** How many of the nearest systems a drive always reaches, whatever its range. */
+export const ALWAYS_IN_RANGE = 3;
+
+export function outOfRangeText(rangeLy: number): string {
+  return `OUT OF RANGE — ${Math.round(rangeLy)} LY`;
+}
+
+export type JumpGate = { ok: true } | { ok: false; reason: 'no-drive' | 'out-of-range'; text: string };
+
+export interface JumpGateInput {
+  readonly hasJumpDrive: boolean;
+  readonly rangeLy: number;
+  readonly distanceLy: number;
+  readonly systemId: string | null;
+  readonly nearest: readonly string[];
+}
+
+const isFiniteVec = (p: Vec3): boolean => Number.isFinite(p[0]) && Number.isFinite(p[1]) && Number.isFinite(p[2]);
+
+/**
+ * The ids of the `n` charted systems nearest to `origin`, nearest first; the
+ * system with `originId` does not count (null excludes nothing). A tie is
+ * settled by id. Systems with a position that is not finite are skipped; the
+ * input is not changed.
+ */
+export function nearestSystemIds(
+  charted: ReadonlyArray<{ readonly id: string; readonly position: Vec3 }>,
+  origin: Vec3,
+  originId: string | null,
+  n: number = ALWAYS_IN_RANGE,
+): string[] {
+  if (!(n > 0) || !isFiniteVec(origin)) return [];
+  const ranked: Array<{ id: string; d2: number }> = [];
+  for (const s of charted) {
+    if (originId !== null && s.id === originId) continue;
+    if (!isFiniteVec(s.position)) continue;
+    const dx = s.position[0] - origin[0];
+    const dy = s.position[1] - origin[1];
+    const dz = s.position[2] - origin[2];
+    ranked.push({ id: s.id, d2: dx * dx + dy * dy + dz * dz });
+  }
+  ranked.sort((a, b) => a.d2 - b.d2 || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return ranked.slice(0, Math.floor(n)).map((r) => r.id);
+}
+
+export function jumpGate(i: JumpGateInput): JumpGate {
+  if (!i.hasJumpDrive) return { ok: false, reason: 'no-drive', text: NO_JUMP_DRIVE_TEXT };
+  if (i.systemId !== null && i.nearest.includes(i.systemId)) return { ok: true };
+  // A distance or range that is not a finite number ≥ 0 reaches nothing beyond the nearest.
+  const d = i.distanceLy;
+  if (Number.isFinite(d) && d >= 0 && Number.isFinite(i.rangeLy) && d <= i.rangeLy) return { ok: true };
+  return { ok: false, reason: 'out-of-range', text: outOfRangeText(i.rangeLy) };
+}

@@ -27,6 +27,7 @@ import type { Universe } from '@/game/Universe';
 import { activeShotName, shotOwnsScene } from '@/game/Shots';
 import { isOriginJump, paidJump } from '@/game/jumpPayment'; // [v4-fuel]
 import { JUMP_NO_SELECTION_HINT } from '@/game/jumpKey';
+import { jumpGate, nearestSystemIds, type JumpGate } from '@/game/jumpGate'; // [v5]
 
 /**
  * Radius of the neighbourhood the chart samples, in light years, and the range
@@ -134,6 +135,8 @@ export class MapMode implements GameModule {
     // Without a details provider the info panel has nothing to say about a
     // contact; generating the system on hover is cheap and deterministic.
     this.ui.setPropellantSource(() => this.universe.flight.propellant); // [v4-fuel]
+    // [v5] The one gate: the chart asks it for its cells and its Enter.
+    this.ui.setJumpGate((sel) => this.gate(sel));
     this.ui.setDetailsProvider((id) => {
       const stub = this.charted.find((c) => c.id === id);
       if (!stub) return null;
@@ -259,7 +262,34 @@ export class MapMode implements GameModule {
    * generated on arrival, so the tunnel covers the cost of building a system
    * and the player never waits on a loading state.
    */
+  /**
+   * [v5] The jump gate for `sel` from where the ship is: no drive first; then
+   * within the drive's range or among the nearest charted systems. No
+   * selection: only "no drive" can be said.
+   */
+  private gate(sel: { id: string; distanceLy: number } | null): JumpGate {
+    const stats = this.universe.ship.stats;
+    if (!sel || !stats.hasJumpDrive) {
+      if (stats.hasJumpDrive) return { ok: true };
+      return jumpGate({ hasJumpDrive: false, rangeLy: 0, distanceLy: 0, systemId: null, nearest: [] });
+    }
+    const here = this.universe.system;
+    return jumpGate({
+      hasJumpDrive: stats.hasJumpDrive,
+      rangeLy: stats.jumpRangeLy,
+      distanceLy: sel.distanceLy,
+      systemId: sel.id,
+      nearest: nearestSystemIds(this.charted, here.position, here.id),
+    });
+  }
+
   private async jump(systemId: string, name: string, ctx: EngineContext): Promise<void> {
+    // [v5] No drive: refused before anything else, the chart stays open.
+    if (!this.universe.ship.stats.hasJumpDrive) {
+      const g = this.gate(null);
+      if (!g.ok) bus.emit('log', { text: g.text, tone: 'warn' });
+      return;
+    }
     const stub = this.charted.find((s) => s.id === systemId);
     if (!stub) {
       bus.emit('log', { text: `NO CHART FIX ON ${name.toUpperCase()}`, tone: 'warn' });
@@ -273,15 +303,22 @@ export class MapMode implements GameModule {
       bus.emit('log', { text: JUMP_NO_SELECTION_HINT, tone: 'normal' });
       return;
     }
+    const sys = this.universe.system.position;
+    const distanceLy = Math.hypot(stub.position[0] - sys[0], stub.position[1] - sys[1], stub.position[2] - sys[2]);
+    // [v5] Out of the drive's reach: refused before the chart closes, nothing paid.
+    const g = this.gate({ id: systemId, distanceLy });
+    if (!g.ok) {
+      bus.emit('log', { text: g.text, tone: 'warn' });
+      return;
+    }
     if (this.open) this.toggle();
 
     // [v4-fuel] Paid in full before the drive engages, or not at all; refunded
     // if the warp rejects. paidJump owns the jump's log lines. A hull without
     // a tank jumps free (v3 behaviour).
-    const sys = this.universe.system.position;
     const outcome = await paidJump({
       tank: this.universe.flight.propellant,
-      distanceLy: Math.hypot(stub.position[0] - sys[0], stub.position[1] - sys[1], stub.position[2] - sys[2]),
+      distanceLy,
       name: stub.name,
       warpIdle: this.warp.phase === 'idle',
       systemId,

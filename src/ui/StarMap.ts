@@ -28,6 +28,7 @@ import { hashSeed, Rng } from '@/math/rng';
 import { jumpEstimateSeconds } from '@/ship/warpTimeline';
 import type { Propellant } from '@/ship/propellant';
 import { jumpPropellantRow } from '@/ship/travelCost'; // [v4-fuel]
+import { NO_DRIVE_CELL_TEXT, NO_JUMP_DRIVE_TEXT, type JumpGate } from '@/game/jumpGate'; // [v5]
 
 // ---------------------------------------------------------------------------
 // Public interface
@@ -86,6 +87,12 @@ export function planetsCell(det: SystemDetails | null): string {
 }
 
 export type SystemDetailsProvider = (systemId: string) => SystemDetails | null;
+
+/**
+ * [v5] The jump gate as the chart asks it: for a system (id and distance from
+ * the origin), or for no selection at all (null).
+ */
+export type JumpGateSource = (sel: { id: string; distanceLy: number } | null) => JumpGate;
 
 export interface StarMapOptions {
   /** Defaults to `#ui-root`, then `document.body`. */
@@ -326,11 +333,33 @@ export class StarMap implements GameModule {
     this.lastConfirmKey = '';
   }
 
+  /**
+   * [v5] The jump gate MapMode hands over (`jumpGate.ts`): asked for the cost
+   * cell, the cache keys and Enter without a selection. Null: every system is
+   * judged by the tank alone, as before.
+   */
+  private gateSource: JumpGateSource | null = null;
+  setJumpGate(fn: JumpGateSource | null): void {
+    this.gateSource = fn;
+    this.lastInfoKey = '';
+    this.lastConfirmKey = '';
+  }
+
+  /** [v5] The gate's answer for `sel`; undefined without a gate. */
+  private gateFor(sel: { id: string; distanceLy: number } | null): JumpGate | undefined {
+    return this.gateSource?.(sel);
+  }
+
   /** [v4-fuel] Writes the PROPELLANT cell for a jump of `distanceLy`, tone included. */
-  private setFuelVal(bag: Record<string, HTMLDivElement>, distanceLy: number, isOrigin: boolean): void {
+  private setFuelVal(
+    bag: Record<string, HTMLDivElement>,
+    distanceLy: number,
+    isOrigin: boolean,
+    id: string,
+  ): void {
     const el = bag['fuel'];
     if (!el) return;
-    const cell = jumpCostCell(this.propellantSource?.() ?? null, distanceLy, isOrigin);
+    const cell = jumpCostCell(this.propellantSource?.() ?? null, distanceLy, isOrigin, this.gateFor({ id, distanceLy }));
     if (el.textContent !== cell.text) el.textContent = cell.text;
     el.classList.toggle('is-warn', cell.warn);
   }
@@ -338,12 +367,16 @@ export class StarMap implements GameModule {
   /**
    * Cache-key part that changes when the tank's answer for `distanceLy` could:
    * affordability, and the shown share, which moves with the current capacity (I3).
+   * [v5] And the gate's answer for `sel`, so a drive built (or a range grown)
+   * redraws the cell.
    */
-  private fuelKey(distanceLy: number): string {
+  private fuelKey(distanceLy: number, sel?: { id: string; distanceLy: number }): string {
+    const g = sel ? this.gateFor(sel) : undefined;
+    const gate = g === undefined ? '' : g.ok ? 'ok' : g.text;
     const p = this.propellantSource?.() ?? null;
-    if (!p) return '-';
+    if (!p) return `-|${gate}`;
     const row = jumpPropellantRow(p, distanceLy);
-    return `${row.affordable}|${row.text}`;
+    return `${row.affordable}|${row.text}|${gate}`;
   }
 
   /** Tell the chart where the ship is, so distances mean something. */
@@ -1108,7 +1141,7 @@ export class StarMap implements GameModule {
 
     if (this.infoEl) {
       this.infoEl.classList.toggle('is-on', !!e);
-      const key = e ? `${e.id}|${e.distanceLy.toFixed(3)}|${e.temperature}|${this.fuelKey(e.distanceLy)}` : '';
+      const key = e ? `${e.id}|${e.distanceLy.toFixed(3)}|${e.temperature}|${this.fuelKey(e.distanceLy, { id: e.id, distanceLy: e.distanceLy })}` : '';
       if (key !== this.lastInfoKey) {
         this.lastInfoKey = key;
         if (e) {
@@ -1132,7 +1165,7 @@ export class StarMap implements GameModule {
             'jump',
             e.id === this.originId ? '--' : formatDuration(this.jumpSeconds(e.distanceLy)),
           );
-          this.setFuelVal(this.infoVals, e.distanceLy, e.id === this.originId);
+          this.setFuelVal(this.infoVals, e.distanceLy, e.id === this.originId, e.id);
           this.setVal(this.infoVals, 'note', det?.note ?? civNote(det?.civilisation));
         }
       }
@@ -1141,7 +1174,7 @@ export class StarMap implements GameModule {
     const sel = this.selectedId ? this.findEntry(this.selectedId) : null;
     if (this.confirmEl) {
       this.confirmEl.classList.toggle('is-on', !!sel);
-      const key = sel ? `${sel.id}|${sel.distanceLy.toFixed(3)}|${this.fuelKey(sel.distanceLy)}` : '';
+      const key = sel ? `${sel.id}|${sel.distanceLy.toFixed(3)}|${this.fuelKey(sel.distanceLy, { id: sel.id, distanceLy: sel.distanceLy })}` : '';
       if (key !== this.lastConfirmKey) {
         this.lastConfirmKey = key;
         if (sel) {
@@ -1150,7 +1183,7 @@ export class StarMap implements GameModule {
           this.setVal(this.confirmVals, 'from', this.originLabel);
           this.setVal(this.confirmVals, 'dist', formatLy(sel.distanceLy));
           this.setVal(this.confirmVals, 'eta', formatDuration(this.jumpSeconds(sel.distanceLy)));
-          this.setFuelVal(this.confirmVals, sel.distanceLy, sel.id === this.originId);
+          this.setFuelVal(this.confirmVals, sel.distanceLy, sel.id === this.originId, sel.id);
           this.setVal(
             this.confirmVals,
             'class',
@@ -1237,7 +1270,13 @@ export class StarMap implements GameModule {
 
   private confirmJump(): void {
     const sel = this.selectedId ? this.findEntry(this.selectedId) : null;
-    if (!sel) return;
+    if (!sel) {
+      // [v5] Nothing selected: without a drive, say so (Review Focus 11);
+      // with one, nothing happens, as before.
+      const g = this.gateFor(null);
+      if (g && !g.ok && g.reason === 'no-drive') bus.emit('log', { text: NO_JUMP_DRIVE_TEXT, tone: 'warn' });
+      return;
+    }
     bus.emit('nav:jump-requested', {
       systemId: sel.id,
       name: sel.name,
@@ -1248,6 +1287,10 @@ export class StarMap implements GameModule {
     // I2: MapMode refuses the origin (and says so); the chart stays open for
     // the pilot to pick another system.
     if (sel.id === this.originId) return;
+    // [v5] The gate said no: MapMode logs why (one line) and the chart stays
+    // open for the pilot to pick a system in reach.
+    const g = this.gateFor({ id: sel.id, distanceLy: sel.distanceLy });
+    if (g && !g.ok) return;
     this.setOpen(false);
   }
 
@@ -1370,7 +1413,7 @@ export class StarMap implements GameModule {
               break;
             }
           }
-        }
+        } else this.confirmJump(); // [v5] nothing selected: says NO JUMP DRIVE without a drive
         return;
       case 'Escape':
         ev.preventDefault();
@@ -1478,13 +1521,20 @@ export class StarMap implements GameModule {
  * [v4-fuel] The PROPELLANT cell of the info row and the confirm column: the
  * jump's price, warning-toned when the tank cannot pay it; `--` for the origin
  * system or a hull without a tank.
+ * [v5] With the gate's answer: the origin `--` first, then `NO DRIVE`, then the
+ * gate's `OUT OF RANGE — n LY` (both warning-toned), then the price as before.
  */
 export function jumpCostCell(
   p: Propellant | null,
   distanceLy: number,
   isOrigin: boolean,
+  gate?: JumpGate,
 ): { text: string; warn: boolean } {
-  if (!p || isOrigin) return { text: '--', warn: false };
+  if (isOrigin) return { text: '--', warn: false };
+  if (gate && !gate.ok) {
+    return { text: gate.reason === 'no-drive' ? NO_DRIVE_CELL_TEXT : gate.text, warn: true };
+  }
+  if (!p) return { text: '--', warn: false };
   const row = jumpPropellantRow(p, distanceLy);
   return { text: row.text, warn: row.tone === 'warn' };
 }

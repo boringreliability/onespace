@@ -539,7 +539,8 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
 
   // --- v2 phase 1, track D: J, pause, recovery, NAV ADVISORY -----------------
   // J reads the galaxy chart's selection; the chart only exists from here on.
-  pilot.attachJump(map.ui, warp);
+  // [v5] And the ship: J refuses without a jump drive (read at each key press).
+  pilot.attachJump(map.ui, warp, universe.ship);
   progress(0.865, 'arming the recovery beacon');
   // [v4-save] The one writer, made below once Emergency and Mining exist; the
   // paying code paths reach it through this late-bound hook (R2).
@@ -574,6 +575,18 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   // build goes to the WAL at once (onPaid), and the save holds the builds.
   const printer = new Printer({ universe, onPaid: () => saveGame?.criticalActions() });
   await engine.add(printer);
+  // [v5] plan 1 task 6: the first jump drive goes in the logbook. upsert keeps
+  // one entry however many times the event comes.
+  bus.on('build:finished', ({ recipe }) => {
+    if (recipe !== 'jump-drive') return;
+    shipLog.upsert({
+      key: 'drive:built',
+      kind: 'note',
+      system: universe.system.name,
+      title: 'JUMP DRIVE BUILT',
+      body: [`built in ${universe.system.name} · range ${Math.round(universe.ship.stats.jumpRangeLy)} ly`],
+    });
+  });
   // [v4-resources] plan 6 task 4: I opens the hold, O jettisons, Enter sets the
   // beam. After Mining (opening ends its extraction), ahead of the feed. Refused
   // while Emergency's choice menu is up (IN EMERGENCY).

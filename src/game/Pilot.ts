@@ -36,6 +36,11 @@ export interface JumpDrive {
   readonly phase: string;
 }
 
+/** [v5] What `J` needs from the ship's state. `ShipState` satisfies it. */
+export interface JumpShip {
+  readonly stats: { readonly hasJumpDrive: boolean };
+}
+
 /** The hull the game opens with. Picked by eye from a batch of generated ships. */
 const DEFAULT_SHIP_SEED = 0x5c_0117;
 
@@ -218,14 +223,18 @@ export class Pilot implements GameModule {
 
   private chart: JumpChart | null = null;
   private drive: JumpDrive | null = null;
+  /** [v5] The ship whose stats say whether a jump drive is fitted; null: a hull without ship state. */
+  private jumpShip: JumpShip | null = null;
 
   /**
-   * Hand `J` the galaxy chart and the drive. Separate from the constructor
-   * because the chart is built after the pilot in registry order.
+   * Hand `J` the galaxy chart, the drive and (v5) the ship. Separate from the
+   * constructor because the chart is built after the pilot in registry order.
+   * The ship's stats are read at each key press, so a drive built later counts.
    */
-  attachJump(chart: JumpChart, drive: JumpDrive): void {
+  attachJump(chart: JumpChart, drive: JumpDrive, ship?: JumpShip): void {
     this.chart = chart;
     this.drive = drive;
+    this.jumpShip = ship ?? null;
   }
 
   /**
@@ -239,10 +248,14 @@ export class Pilot implements GameModule {
       selection: this.chart.selectedTarget(),
       originId: this.chart.origin,
       warpIdle: (this.drive?.phase ?? 'idle') === 'idle',
+      ...(this.jumpShip ? { hasJumpDrive: this.jumpShip.stats.hasJumpDrive } : {}),
     });
     if (r.kind === 'jump') {
-      bus.emit('nav:jump-requested', { systemId: r.systemId, name: r.name, distanceLy: r.distanceLy });    } else if (r.kind === 'hint') {
+      bus.emit('nav:jump-requested', { systemId: r.systemId, name: r.name, distanceLy: r.distanceLy });
+    } else if (r.kind === 'hint') {
       bus.emit('log', { text: r.text, tone: 'normal' });
+    } else if (r.kind === 'refused') {
+      bus.emit('log', { text: r.text, tone: 'warn' });
     }
   }
 
