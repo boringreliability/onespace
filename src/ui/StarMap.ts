@@ -1404,6 +1404,7 @@ export class StarMap implements GameModule {
       case 'Enter':
         ev.preventDefault();
         ev.stopPropagation();
+        if (ev.repeat) return;
         if (this.selectedId) this.confirmJump();
         else if (this.matchCount === 1) {
           for (let i = 0; i < this.count; i++) {

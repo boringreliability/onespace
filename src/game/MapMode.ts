@@ -258,11 +258,6 @@ export class MapMode implements GameModule {
   }
 
   /**
-   * Execute a jump. The warp sequence runs first and the destination is only
-   * generated on arrival, so the tunnel covers the cost of building a system
-   * and the player never waits on a loading state.
-   */
-  /**
    * [v5] The jump gate for `sel` from where the ship is: no drive first; then
    * within the drive's range or among the nearest charted systems. No
    * selection: only "no drive" can be said.
@@ -283,6 +278,11 @@ export class MapMode implements GameModule {
     });
   }
 
+  /**
+   * Execute a jump. The warp sequence runs first and the destination is only
+   * generated on arrival, so the tunnel covers the cost of building a system
+   * and the player never waits on a loading state.
+   */
   private async jump(systemId: string, name: string, ctx: EngineContext): Promise<void> {
     // [v5] No drive: refused before anything else, the chart stays open.
     if (!this.universe.ship.stats.hasJumpDrive) {
