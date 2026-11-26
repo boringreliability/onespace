@@ -7,6 +7,8 @@
  * Assumed surface (src/ui/resourcesState.ts):
  *
  *   RESOURCE_ORDER: readonly Resource[]           // ['ice', 'rare', 'metal', 'silicate']
+ *   (v5 sub-plan 1, Task 7: USES is gone — its rows are RECIPES' hand rows —
+ *   and the view's `uses` is `build`; see the v5 sections at the end.)
  *   USES: ReadonlyArray<{ label: string; cost: string; … }>
  *      // [ { REFINE, 'ICE → PROPELLANT' }, { REPAIR, '600 METAL + 400 SIL' } ],
  *      // the numbers read from REPAIR_METAL_KG / REPAIR_SILICATE_KG
@@ -79,7 +81,7 @@ interface UseLine {
 interface View {
   header: string;
   hold: readonly HoldLine[];
-  uses: readonly UseLine[];
+  build: readonly UseLine[]; // v5 Task 7: was `uses`
   footer: string;
 }
 interface ViewInput {
@@ -139,7 +141,7 @@ function need<K extends keyof Mod>(name: K): NonNullable<Mod[K]> {
 const SCREEN_ORDER: readonly Resource[] = ['ice', 'rare', 'metal', 'silicate'];
 const NAME: Readonly<Record<Resource, string>> = { ice: 'ICE', rare: 'RARE', metal: 'METAL', silicate: 'SILICATE' };
 
-const FOOTER = '↑↓ SELECT   ENTER BEAM TAKES THIS   O JETTISON 250 KG   SHIFT+O ALL   I CLOSE';
+const FOOTER = '↑↓ SELECT   ←→ COLUMN   ENTER BEAM / BUILD   O JETTISON   SHIFT+O ALL   I CLOSE';
 
 const idle = { progress: 0, shownKg: 0, leftS: 0, resource: null } as const;
 const ready: ActionState = { kind: 'ready', ...idle };
@@ -178,8 +180,6 @@ const SCREEN_LETTERS = ['I', 'O'];
 const OTHER_KEYS: readonly string[] = [
   ...LETTERS.filter((c) => !SCREEN_LETTERS.includes(c)).map(letter),
   ...Array.from({ length: 10 }, (_, i) => `Digit${i}`),
-  'ArrowLeft',
-  'ArrowRight',
   'Space',
   'Tab',
   'ShiftLeft',
@@ -194,22 +194,22 @@ const BROWSER_F_KEYS: readonly string[] = Array.from({ length: 12 }, (_, i) => `
 //  The order and the table
 // =============================================================================
 
-describe('RESOURCE_ORDER and USES', () => {
+describe('RESOURCE_ORDER and the hand rows', () => {
   it('Given the screen, Then the order is ice, rare, metal, silicate (the beam\'s old order)', () => {
     expect(need('RESOURCE_ORDER')).toEqual(['ice', 'rare', 'metal', 'silicate']);
   });
 
-  it('Given the USES table, Then it has two rows: REFINE / ICE → PROPELLANT and REPAIR / 600 METAL + 400 SIL, the numbers read from the repair constants', () => {
+  it('Given RECIPES\' two hand rows, Then they keep USES\' labels and prices: REFINE / ICE → PROPELLANT and REPAIR / 600 METAL + 400 SIL, the numbers read from the repair constants', () => {
     // Preconditions: the spec's numbers are today's constants.
     expect(REPAIR_METAL_KG).toBe(600);
     expect(REPAIR_SILICATE_KG).toBe(400);
-    const uses = need('USES');
-    expect(uses).toHaveLength(2);
-    expect(uses[0]!.label).toBe('REFINE');
-    expect(uses[0]!.cost).toBe('ICE → PROPELLANT');
-    expect(uses[1]!.label).toBe('REPAIR');
-    expect(uses[1]!.cost).toBe(`${formatKg(REPAIR_METAL_KG)} METAL + ${formatKg(REPAIR_SILICATE_KG)} SIL`);
-    expect(uses[1]!.cost).toBe('600 METAL + 400 SIL');
+    const hand = RECIPES.filter((r) => r.by === 'hand');
+    expect(hand).toHaveLength(2);
+    expect(hand[0]!.name).toBe('REFINE');
+    expect(costText(hand[0]!)).toBe('ICE → PROPELLANT');
+    expect(hand[1]!.name).toBe('REPAIR');
+    expect(costText(hand[1]!)).toBe(`${formatKg(REPAIR_METAL_KG)} METAL + ${formatKg(REPAIR_SILICATE_KG)} SIL`);
+    expect(costText(hand[1]!)).toBe('600 METAL + 400 SIL');
   });
 });
 
@@ -304,18 +304,17 @@ describe('resourcesView — header and footer', () => {
     expect(need('resourcesView')(input({ capacityKg: 4000, cargo: cargo({ metal: 250 }) })).header).toBe('HOLD 250 / 4 000 KG');
   });
 
-  it('Given any state, Then the footer is the spec\'s line, word for word, and its jettison step is JETTISON_STEP_KG', () => {
+  it('Given any state, Then the footer is the spec\'s line, word for word', () => {
     expect(JETTISON_STEP_KG).toBe(250); // precondition
     const view = need('resourcesView');
     for (const s of [input(), input({ cargo: SKETCH, selected: 'silicate', beam: 'rare', refine: timed(3, 0.5) })]) {
       const v = view(s);
       expect(v.footer).toBe(FOOTER);
-      expect(v.footer).toContain(`O JETTISON ${formatKg(JETTISON_STEP_KG)} KG`);
     }
   });
 });
 
-describe('resourcesView — USES has the HUD\'s status', () => {
+describe('resourcesView — BUILD\'s hand rows have the HUD\'s status', () => {
   /** One example per tone, per row. */
   const EXAMPLES: ReadonlyArray<{ tone: Tone; refine: ActionState; repair: ActionState }> = [
     { tone: 'ready', refine: ready, repair: ready },
@@ -323,24 +322,24 @@ describe('resourcesView — USES has the HUD\'s status', () => {
     { tone: 'running', refine: timed(5.2, 0.35), repair: timed(9.01, 0.1) },
   ];
 
-  it.each(EXAMPLES)('Given refine and repair $tone, Then each USES row\'s status and tone are what actionRow gives the HUD for the same state', ({ tone, refine, repair }) => {
+  it.each(EXAMPLES)('Given refine and repair $tone, Then each hand row\'s status and tone are what actionRow gives the HUD for the same state', ({ tone, refine, repair }) => {
     // Preconditions: the example is the tone it claims.
     expect(actionRow('refine', refine).tone).toBe(tone);
     expect(actionRow('repair', repair).tone).toBe(tone);
     const v = need('resourcesView')(input({ refine, repair }));
-    expect(v.uses).toHaveLength(2);
-    expect(v.uses[0]!.label).toBe('REFINE');
-    expect(v.uses[0]!.status).toBe(actionRow('refine', refine).text);
-    expect(v.uses[0]!.tone).toBe(actionRow('refine', refine).tone);
-    expect(v.uses[1]!.label).toBe('REPAIR');
-    expect(v.uses[1]!.status).toBe(actionRow('repair', repair).text);
-    expect(v.uses[1]!.tone).toBe(actionRow('repair', repair).tone);
+    expect(v.build.slice(0, 2).map((b) => b.label)).toEqual(['REFINE', 'REPAIR']);
+    expect(v.build[0]!.label).toBe('REFINE');
+    expect(v.build[0]!.status).toBe(actionRow('refine', refine).text);
+    expect(v.build[0]!.tone).toBe(actionRow('refine', refine).tone);
+    expect(v.build[1]!.label).toBe('REPAIR');
+    expect(v.build[1]!.status).toBe(actionRow('repair', repair).text);
+    expect(v.build[1]!.tone).toBe(actionRow('repair', repair).tone);
   });
 
   it('Given the sketch\'s states (refine TANK FULL, repair ready), Then the rows say TANK FULL and ▸ READY, as the sketch does', () => {
     expect(actionRow('refine', blocked('tank-full')).text).toBe('TANK FULL'); // precondition: the HUD says it
     const v = need('resourcesView')(input({ cargo: SKETCH, refine: blocked('tank-full'), repair: ready }));
-    expect(v.uses.map((u) => [u.label, u.status, u.tone])).toEqual([
+    expect(v.build.map((u) => [u.label, u.status, u.tone])).toEqual([
       ['REFINE', 'TANK FULL', 'blocked'],
       ['REPAIR', '▸ READY', 'ready'],
     ]);
@@ -351,10 +350,10 @@ describe('resourcesView — USES has the HUD\'s status', () => {
     const repair = timed(4, 0.6);
     expect(actionRow('refine', refine).text).not.toBe(actionRow('repair', repair).text); // precondition
     const v = need('resourcesView')(input({ refine, repair }));
-    expect(v.uses[0]!.status).toBe(actionRow('refine', refine).text);
-    expect(v.uses[1]!.status).toBe(actionRow('repair', repair).text);
-    expect(v.uses[0]!.tone).toBe('blocked');
-    expect(v.uses[1]!.tone).toBe('running');
+    expect(v.build[0]!.status).toBe(actionRow('refine', refine).text);
+    expect(v.build[1]!.status).toBe(actionRow('repair', repair).text);
+    expect(v.build[0]!.tone).toBe('blocked');
+    expect(v.build[1]!.tone).toBe('running');
   });
 
   it.each([
@@ -368,18 +367,18 @@ describe('resourcesView — USES has the HUD\'s status', () => {
     ['repair', 'nothing-to-repair'],
     ['repair', 'no-tank'],
     ['repair', 'busy'],
-  ] as const)('Given %s blocked by %s, Then the USES row says what the HUD row says', (kind, reason) => {
+  ] as const)('Given %s blocked by %s, Then the hand row says what the HUD row says', (kind, reason) => {
     const st = blocked(reason);
     const v = need('resourcesView')(input(kind === 'refine' ? { refine: st } : { repair: st }));
-    const row = v.uses[kind === 'refine' ? 0 : 1]!;
+    const row = v.build[kind === 'refine' ? 0 : 1]!;
     expect(row.status).toBe(actionRow(kind, st).text);
     expect(row.tone).toBe('blocked');
   });
 
-  it('Given any state, Then the USES rows\' labels and costs are the USES table\'s, in its order', () => {
-    const uses = need('USES');
+  it('Given any state (no recipe known), Then the BUILD rows\' labels and costs are RECIPES\' hand rows\', in its order', () => {
+    const uses = RECIPES.filter((r) => r.by === 'hand').map((r) => ({ label: r.name, cost: costText(r) }));
     const v = need('resourcesView')(input({ cargo: SKETCH, refine: timed(1, 0.9), repair: blocked('busy') }));
-    expect(v.uses.map((u) => [u.label, u.cost])).toEqual(uses.map((u) => [u.label, u.cost]));
+    expect(v.build.map((u) => [u.label, u.cost])).toEqual(uses.map((u) => [u.label, u.cost]));
   });
 });
 
@@ -545,8 +544,8 @@ describe('resourcesKey — I and Esc close', () => {
 
 describe('resourcesKey — nothing else reaches the flight (Review Focus 5)', () => {
   it('Given the list of other keys, Then it is broad and holds none of the screen\'s own keys (precondition)', () => {
-    expect(OTHER_KEYS).toHaveLength(24 + 10 + 8);
-    for (const own of [letter('I'), letter('O'), 'ArrowUp', 'ArrowDown', 'Enter', 'Escape']) expect(OTHER_KEYS).not.toContain(own);
+    expect(OTHER_KEYS).toHaveLength(24 + 10 + 6);
+    for (const own of [letter('I'), letter('O'), 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape']) expect(OTHER_KEYS).not.toContain(own);
     expect(OTHER_KEYS).toContain(letter('J')); // the jump key
     expect(OTHER_KEYS).toContain(letter('W')); // thrust
   });
