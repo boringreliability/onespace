@@ -211,8 +211,10 @@ export async function resolveSave(
         const rows = await tx<{ digest: unknown }[]>`
           select digest from save_revisions
           where user_id = ${userId} and save_id = ${base.saveId} and revision = ${base.revision}`;
-        // [v5] Through the whitelist: a row from before format 3 has no buildSpentKg (zeros).
-        if (rows[0]) baseDigest = readDigest(rows[0].digest);
+        // [v5] Through the whitelist: a row from before format 3 has no buildSpentKg
+        // (zeros); a corrupt digest is no base, as when no row is found.
+        const read = rows[0] ? readDigest(rows[0].digest) : null;
+        if (read) baseDigest = read;
       }
       const resolved = resolveSameGame(chosen, unchosen, baseDigest);
       await storeHead(tx, userId, deviceId, resolved, key);

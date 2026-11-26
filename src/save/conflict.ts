@@ -55,30 +55,45 @@ export function shipDigest(s: Save): ShipDigest {
   };
 }
 
-/** A finite number, else 0. */
-const finite = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+/** A finite number, else null. */
+const finiteOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-/** Per resource, own keys only; anything missing or not a finite number is 0. */
-function perResourceOf(raw: unknown): Record<Resource, number> {
-  const o = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  const own = (r: Resource): unknown => (Object.prototype.hasOwnProperty.call(o, r) ? o[r] : 0);
-  return { ice: finite(own('ice')), metal: finite(own('metal')), silicate: finite(own('silicate')), rare: finite(own('rare')) };
+/** Per resource, own keys only; null when any is missing or not a finite number. */
+function perResourceOf(raw: unknown): Record<Resource, number> | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const o = raw as Record<string, unknown>;
+  const own = (r: Resource): number | null => (Object.prototype.hasOwnProperty.call(o, r) ? finiteOrNull(o[r]) : null);
+  const ice = own('ice');
+  const metal = own('metal');
+  const silicate = own('silicate');
+  const rare = own('rare');
+  if (ice === null || metal === null || silicate === null || rare === null) return null;
+  return { ice, metal, silicate, rare };
 }
+
+const ZERO_SPENT: Readonly<Record<Resource, number>> = { ice: 0, metal: 0, silicate: 0, rare: 0 };
 
 /**
  * A digest as `save_revisions` stores it, read through a whitelist: the
- * digest's own fields only, each a finite number (else 0). A row written
- * before format 3 has no `buildSpentKg`: it reads as zeros.
+ * digest's own fields only, each a finite number. A row written before
+ * format 3 has no `buildSpentKg`: that alone reads as zeros. Anything else
+ * missing or not a finite number — or a `buildSpentKg` that is there but
+ * malformed — is no digest: null, read by the caller as no base.
  */
-export function readDigest(raw: unknown): ShipDigest {
-  const o = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  return {
-    tankKg: finite(o.tankKg),
-    capacityLossFrac: finite(o.capacityLossFrac),
-    cargo: perResourceOf(o.cargo),
-    emergencyTimesUsed: finite(o.emergencyTimesUsed),
-    buildSpentKg: perResourceOf(o.buildSpentKg),
-  };
+export function readDigest(raw: unknown): ShipDigest | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const own = (k: string): unknown => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+  const tankKg = finiteOrNull(own('tankKg'));
+  const capacityLossFrac = finiteOrNull(own('capacityLossFrac'));
+  const emergencyTimesUsed = finiteOrNull(own('emergencyTimesUsed'));
+  const cargo = perResourceOf(own('cargo'));
+  const spentRaw = own('buildSpentKg');
+  const buildSpentKg = spentRaw === undefined ? { ...ZERO_SPENT } : perResourceOf(spentRaw);
+  if (tankKg === null || capacityLossFrac === null || emergencyTimesUsed === null || cargo === null || buildSpentKg === null) {
+    return null;
+  }
+  return { tankKg, capacityLossFrac, cargo, emergencyTimesUsed, buildSpentKg };
 }
 
 export function sameGame(a: Save, b: Save): boolean {

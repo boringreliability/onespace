@@ -296,7 +296,10 @@ export function createWal(storage: Storage | null | undefined): Wal {
 
     markCovered(save) {
       if (!s) return false;
-      const stored = storedRevision(s);
+      // A newer build's snapshot says nothing about this build's entries: they
+      // are tagged by this save's revision whatever that snapshot's is. Its own
+      // entries are never tagged (tagCovered), and its bytes are not touched.
+      const stored = snapshotIsNewer(s) ? null : storedRevision(s);
       if (stored !== null && save.revision < stored) return false;
       return tagCovered(s, save);
     },

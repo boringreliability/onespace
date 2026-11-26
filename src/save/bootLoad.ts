@@ -184,14 +184,16 @@ export function mergeCritical(s: Save, entries: readonly WalEntry[]): Save {
     silicate: Math.max(0, st.cargo.silicate),
     rare: Math.max(0, st.cargo.rare),
   };
+  // [v5] Parts as the replay left them, always: a jettison-all or a cargo
+  // cannibalization empties them with the raw cargo, build entry or not.
+  out.ship.parts = {
+    frame: Math.max(0, st.parts.frame),
+    circuit: Math.max(0, st.parts.circuit),
+    coil: Math.max(0, st.parts.coil),
+  };
   if (built) {
-    // [v5] Parts and things as the replay left them, through the same
-    // whitelist a save is written with, so the merged save is consistent.
-    out.ship.parts = {
-      frame: Math.max(0, st.parts.frame),
-      circuit: Math.max(0, st.parts.circuit),
-      coil: Math.max(0, st.parts.coil),
-    };
+    // [v5] Things and builds through the same whitelist a save is written
+    // with, so the merged save is consistent.
     const fit = consistentFit({ installed: st.installed, inheritedDrive: out.ship.inheritedDrive, builds });
     out.ship.installed = { ...fit.installed };
     out.ship.builds = fit.builds;
