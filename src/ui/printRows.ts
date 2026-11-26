@@ -44,11 +44,57 @@ export function printStatusText(v: PrinterView): string {
   return `${name}  ${Math.floor(clamp01(v.progress) * 100)} %`;
 }
 
-/** One row per slot, in order; `fill` is the progress while it runs, else null. */
+/** A row's fill: the progress while it runs, else null. */
+function fillOf(v: PrinterView): number | null {
+  return busy(v) && !v.waiting ? clamp01(v.progress) : null;
+}
+
+/** One row per slot, in order; `fill` is the progress while it runs, else null. Fresh rows every call. */
 export function printRows(slots: readonly PrinterView[]): readonly PrintRow[] {
-  return slots.map((v) => ({
-    label: 'PRINT' as const,
-    text: printStatusText(v),
-    fill: busy(v) && !v.waiting ? clamp01(v.progress) : null,
-  }));
+  return slots.map((v) => ({ label: 'PRINT' as const, text: printStatusText(v), fill: fillOf(v) }));
+}
+
+/** A row `PrintRowsBuffer` reuses, with what its text was last made from. */
+interface ReusedRow {
+  label: 'PRINT';
+  text: string;
+  fill: number | null;
+  recipe: PrinterView['recipe'] | undefined;
+  percent: number;
+  waiting: boolean;
+}
+
+/**
+ * The same rows as `printRows`, for a caller that asks every frame (the HUD's
+ * feed): the row objects and the list are reused, and a row's text is only
+ * made again when what it says changed (the recipe, the whole percent, or
+ * waiting). The list returned is the buffer's own and is rewritten by the next
+ * call: a reader copies what it keeps.
+ */
+export class PrintRowsBuffer {
+  private readonly rows: ReusedRow[] = [];
+  private readonly out: ReusedRow[] = [];
+
+  rowsFor(slots: readonly PrinterView[]): readonly PrintRow[] {
+    while (this.rows.length < slots.length) {
+      this.rows.push({ label: 'PRINT', text: '', fill: null, recipe: undefined, percent: -1, waiting: false });
+    }
+    this.out.length = 0;
+    for (let i = 0; i < slots.length; i++) {
+      const v = slots[i]!;
+      const row = this.rows[i]!;
+      const recipe = busy(v) ? v.recipe : null;
+      const percent = recipe !== null && !v.waiting ? Math.floor(clamp01(v.progress) * 100) : -1;
+      const waiting = recipe !== null && v.waiting;
+      if (recipe !== row.recipe || percent !== row.percent || waiting !== row.waiting) {
+        row.recipe = recipe;
+        row.percent = percent;
+        row.waiting = waiting;
+        row.text = printStatusText(v);
+      }
+      row.fill = fillOf(v);
+      this.out.push(row);
+    }
+    return this.out;
+  }
 }

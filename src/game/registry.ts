@@ -294,8 +294,8 @@ class ReviewGuard implements GameModule {
     // [v4-resources] The resources screen is flight paused: the HUD (and its
     // log, where JETTISONED is read) stays up, still, behind the sheet.
     const flightMode = modes.base === 'flight' || modes.base === 'map' || modes.base === 'review' || modes.base === 'resources';
-    // [v4-mining] plan 5: the action block's shots are HUD shots too; [v4-resources] plan 6: and the beam's choice.
-    const hudShot = shot === 'hud-full' || shot === 'hud-beam-choice' || (shot?.startsWith('hud-actions-') ?? false);
+    // [v4-mining] plan 5: the action block's shots are HUD shots too; [v4-resources] plan 6: and the beam's choice; [v5] plan 1 task 8: and the PRINT rows.
+    const hudShot = shot === 'hud-full' || shot === 'hud-beam-choice' || shot === 'hud-printing' || (shot?.startsWith('hud-actions-') ?? false);
     this.hud.setVisible((!owned || hudShot) && !this.mapOpen && flightMode);
     // [v4-resources] Behind the resources sheet the HUD sleeps, so its CARGO
     // block and action rows would stand still and contradict the sheet after a
@@ -571,7 +571,7 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   await engine.add(mining);
   // [v5] plan 1 task 4: the printer, on the play clock. After Mining, so a
   // CARGO BAY finished this frame is read by Mining's bar on the next one.
-  // Nothing calls start() yet (a later task wires the keys). Task 5: a paid
+  // Task 8: the resources screen's Enter starts a build. Task 5: a paid
   // build goes to the WAL at once (onPaid), and the save holds the builds.
   const printer = new Printer({ universe, onPaid: () => saveGame?.criticalActions() });
   await engine.add(printer);
@@ -589,12 +589,14 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   });
   // [v4-resources] plan 6 task 4: I opens the hold, O jettisons, Enter sets the
   // beam. After Mining (opening ends its extraction), ahead of the feed. Refused
-  // while Emergency's choice menu is up (IN EMERGENCY).
+  // while Emergency's choice menu is up (IN EMERGENCY). [v5] plan 1 task 8: BUILD
+  // asks the printer (start, its refusal, its slots), after it in the order.
   const resources = new Resources({ universe, mining, cruise, warp, recovery, emergency });
   await engine.add(resources);
   // [v4-mining] plan 5: the HUD's action block and VEL's mining tone, from this
   // frame's Mining (so after it; Instruments runs before Mining exists).
-  await engine.add(new ActionFeed({ hud, mining, targeting }));
+  // [v5] plan 1 task 8: and the PRINT rows, from the printer's slots.
+  await engine.add(new ActionFeed({ hud, mining, targeting, printer }));
   // [v4-mining] plan 5 task 6: the beam, its glow and pebbles, from this frame's
   // operations (after Mining); the Belt carries them along with the field.
   const miningBeams = new MiningBeams({ mining, universe, belt });
