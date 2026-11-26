@@ -5,7 +5,8 @@
  *  - autosave after a landing (`planet:landed`), a completed mine (the tick
  *    after `cargo:action`, so `recordMined` has run and both halves of the mine
  *    are in the journal), a system entry, a jettison (`jettison`, from the resources
- *    screen), the emergency exit, every
+ *    screen), a build (`build`: every `build:action` with `result.ok`, written
+ *    on the tick after, never on the event), the emergency exit, every
  *    AUTOSAVE_INTERVAL_S of piloting (counted from the last save), and a
  *    hidden tab;
  *  - a landing, mine, jettison or system entry inside AUTOSAVE_MIN_GAP_S of the last
@@ -98,7 +99,7 @@ export interface SaveGameOptions {
 }
 
 /** Triggers that wait for the gap, in the order they are tried. */
-const GAPPED: readonly SaveReason[] = ['emergency', 'landed', 'mined', 'jettison', 'system'];
+const GAPPED: readonly SaveReason[] = ['emergency', 'landed', 'mined', 'jettison', 'build', 'system'];
 
 /**
  * R25 I4a / C1: the saves that write the WHOLE snapshot to the WAL before the
@@ -207,6 +208,13 @@ export class SaveGame implements GameModule {
         // [v4-resources] plan 6 task 4: the screen's jettison. SaveGame sleeps
         // while the screen is open, so it is written on the first tick after.
         if (e.action.kind === 'jettison' && e.result.ok) this.wanted.add('jettison');
+      }),
+      // [v5] plan 1 task 8: a build started or finished, or a part thrown out.
+      // Only wanted here — never built or written on the event itself: a
+      // thing's `build:action` comes before `ship.install`, so the save
+      // follows on the next tick and holds the installed thing.
+      bus.on('build:action', (e) => {
+        if (e.result.ok) this.wanted.add('build');
       }),
     );
 
