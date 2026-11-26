@@ -17,13 +17,16 @@
  *    chords and the unbound function keys (resourcesKey says which).
  *  - Jettison goes through `applyCargoAction` (one `cargo:action`; SaveGame
  *    asks for a 'jettison' save), the beam's choice through
- *    `mining.setBeamResource`, closing through `modes.go('flight')`.
+ *    `mining.setBeamResource`, closing through `modes.go('flight')`; then the
+ *    pointer lock is asked for again (v5 plan 1 task 9, as RESUME does).
  *  - The selection starts on ice and is remembered between openings.
  *
  * v5 sub-plan 1, Task 8 — BUILD, PARTS and the printer lines (DESIGN-1 §5.6):
  *  - ← / → move the mark between HOLD and BUILD; ↑ / ↓ run over the four
  *    resources and the parts held (HOLD) or the BUILD rows (REFINE, REPAIR,
- *    then the print recipes the ship knows). The marks are remembered.
+ *    then the print recipes the ship knows). The rows marked in each column
+ *    are remembered, but the screen always opens in HOLD (Task 9: an Enter on
+ *    opening sets the beam, never starts a build).
  *  - Enter on a printer row asks the printer (`printer.start`): it pays and
  *    starts, or logs why not (its own warn line). A part thrown out goes
  *    through `applyBuildAction(jettison-part)` and logs `JETTISONED · 1 FRAME`
@@ -51,6 +54,7 @@ import type { Resource } from '@/gen/belt';
 import type { ActionState, MiningKind } from '@/game/Mining';
 import { OCCUPIED_TEXT, formatKg } from '@/game/miningRules';
 import { registerShot } from '@/game/Shots';
+import { requestPointerLockQuietly } from '@/ui/pointerLock';
 import type { Printer, PrinterView } from '@/game/Printer';
 import { applyBuildAction, applyCargoAction, type Cargo } from '@/ship/cargo';
 import { buildRefusal, type BuildRefusal, type HoldView } from '@/ship/printRules';
@@ -117,6 +121,12 @@ export interface ResourcesOptions {
    * one nothing is built and no printer line is drawn; registry.ts passes it.
    */
   readonly printer?: Pick<Printer, 'start' | 'settle' | 'slots' | 'refusal'>;
+  /**
+   * [v5] plan 1 task 9: the canvas, asked for the pointer lock again when the
+   * screen closes (DESIGN-1 §5.9 item 3). Optional: without it closing leaves
+   * the pointer free, as before; registry.ts passes the renderer's canvas.
+   */
+  readonly canvas?: { requestPointerLock?: () => unknown } | null;
 }
 
 const EMPTY_HOLD: Readonly<Record<Resource, number>> = Object.freeze({ ice: 0, rare: 0, metal: 0, silicate: 0 });
@@ -147,7 +157,10 @@ export class Resources implements GameModule {
   private readonly opts: ResourcesOptions;
   /** The selected line; ice the first time, then whatever was last selected. */
   private selected: Resource = 'ice';
-  /** [v5] The column the mark is in, the part marked in HOLD (null: a resource), the row marked in BUILD. */
+  /**
+   * [v5] The column the mark is in (HOLD on every opening, Task 9), the part
+   * marked in HOLD (null: a resource), the row marked in BUILD.
+   */
   private column: ResourcesColumn = 'hold';
   private part: PartId | null = null;
   private recipe: RecipeId = 'refine';
@@ -287,6 +300,8 @@ export class Resources implements GameModule {
     if (warp.phase !== 'idle') return this.refuse(OCCUPIED_TEXT.jump);
     if (!modes.can('resources')) return;
     this.releasePointer();
+    // Task 9 (Task 8 review M4): always HOLD, so Enter on opening is the beam's.
+    this.column = 'hold';
     modes.go('resources');
   }
 
@@ -338,7 +353,11 @@ export class Resources implements GameModule {
         break;
       }
       case 'close':
-        if (modes.can('flight')) modes.go('flight');
+        if (modes.can('flight')) {
+          modes.go('flight');
+          // After the mode is flight, as the pause sheet's RESUME (Task 9).
+          requestPointerLockQuietly(this.opts.canvas ?? null);
+        }
         return;
     }
     this.render();

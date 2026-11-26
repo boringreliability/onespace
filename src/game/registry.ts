@@ -593,7 +593,8 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   // beam. After Mining (opening ends its extraction), ahead of the feed. Refused
   // while Emergency's choice menu is up (IN EMERGENCY). [v5] plan 1 task 8: BUILD
   // asks the printer (start, its refusal, its slots), after it in the order.
-  const resources = new Resources({ universe, mining, cruise, warp, recovery, emergency, printer });
+  // [v5] plan 1 task 9: and the canvas, re-locked when the screen closes.
+  const resources = new Resources({ universe, mining, cruise, warp, recovery, emergency, printer, canvas: engine.renderer.domElement });
   await engine.add(resources);
   // [v4-mining] plan 5: the HUD's action block and VEL's mining tone, from this
   // frame's Mining (so after it; Instruments runs before Mining exists).
