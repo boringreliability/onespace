@@ -110,6 +110,13 @@ const GAPPED: readonly SaveReason[] = ['emergency', 'landed', 'mined', 'jettison
  */
 const WHOLE_SNAPSHOT: ReadonlySet<SaveReason> = new Set<SaveReason>(['hidden', 'emergency', 'leave', 'manual']);
 
+/**
+ * [v5] plan 1 task 9: after a save that could not be BUILT (buildSave threw),
+ * the autosaves wait this long before trying again, so a lasting fault is
+ * tried once a second, not on every frame.
+ */
+const CAPTURE_RETRY_S = 1;
+
 export class SaveGame implements GameModule {
   readonly name = 'save';
 
@@ -138,6 +145,8 @@ export class SaveGame implements GameModule {
   private sinceIntervalS = 0;
   /** Triggers seen and not yet saved (deferred by the gap). */
   private readonly wanted = new Set<SaveReason>();
+  /** [v5] Seconds left before an autosave is tried again after a failed capture. */
+  private retryHoldS = 0;
   private inFlight = 0;
   /** The store's queue: writes land in revision order. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -245,6 +254,10 @@ export class SaveGame implements GameModule {
     this.sinceSaveS += step;
     this.sinceIntervalS += step;
     this.syncBaseline(false);
+    if (this.retryHoldS > 0) {
+      this.retryHoldS -= step;
+      return;
+    }
 
     for (const reason of GAPPED) {
       if (this.wanted.has(reason) && shouldAutosave({ sinceLastS: this.sinceSaveS, reason })) {
@@ -332,7 +345,20 @@ export class SaveGame implements GameModule {
   }
 
   private async write(reason: SaveReason, leaving: boolean): Promise<boolean> {
-    const save = this.capture(leaving);
+    let save: Save | null;
+    try {
+      save = this.capture(leaving);
+    } catch (e) {
+      // [v5] plan 1 task 9: the save could not be built. Callers fire and
+      // forget, so this answers false instead of rejecting; a gapped trigger
+      // is wanted again and tried after CAPTURE_RETRY_S (the interval too:
+      // its clock was not reset).
+      console.error('save capture failed:', e instanceof Error ? e.message : String(e));
+      if (GAPPED.includes(reason)) this.wanted.add(reason);
+      this.retryHoldS = CAPTURE_RETRY_S;
+      if (reason === 'manual') bus.emit('log', { text: SAVE_FAILED_TEXT, tone: 'warn' });
+      return false;
+    }
     if (!save) {
       // R14 M3: the pilot's own SAVE is answered; autosaves stay quiet.
       if (reason === 'manual') {
@@ -424,7 +450,14 @@ export class SaveGame implements GameModule {
 
   /** pagehide: the whole snapshot to the WAL, synchronously. */
   private snapshotNow(): void {
-    const save = this.capture();
+    let save: Save | null;
+    try {
+      save = this.capture();
+    } catch (e) {
+      // [v5] plan 1 task 9: pagehide must not throw; there is nothing to write.
+      console.error('save capture failed:', e instanceof Error ? e.message : String(e));
+      return;
+    }
     if (save) this.wal.writeSnapshot(save);
   }
 
