@@ -248,6 +248,11 @@ export class SaveGame implements GameModule {
 
     for (const reason of GAPPED) {
       if (this.wanted.has(reason) && shouldAutosave({ sinceLastS: this.sinceSaveS, reason })) {
+        // Nothing can be written now (no tank, the title): it stays wanted and
+        // is tried again, as before. Otherwise it is asked for once — the save
+        // it starts clears every want (capture) — never again on the next tick.
+        if (!this.mayWrite(false)) return;
+        this.wanted.delete(reason);
         void this.saveNow(reason);
         return;
       }
