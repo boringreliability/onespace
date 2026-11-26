@@ -320,7 +320,8 @@ export class Resources implements GameModule {
       // Shown as 0 KG (formatKg rounds below 0.5 down): drawn dim.
       els.row.classList.toggle('is-empty', !(held[line.resource] >= 0.5));
     });
-    v.uses.forEach((use, i) => {
+    // [v5] The two hand rows are BUILD's first two (the rest of BUILD is drawn in Task 8).
+    v.build.slice(0, this.useRows.length).forEach((use, i) => {
       const els = this.useRows[i];
       if (!els) return;
       els.label.textContent = use.label;
