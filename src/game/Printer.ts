@@ -19,8 +19,10 @@
  *   the orbit clock. A clock that runs backwards finishes nothing.
  * - No cancel, no queue, no `onModeChange`: nothing interrupts a build.
  *
- * Nothing a player can reach calls `start` yet (plan 1, Task 5), and the
- * save does not hold `snapshot()` yet.
+ * Nothing a player can reach calls `start` yet (a later task). The save
+ * holds `snapshot()` as `ship.builds` (format 3) and a load puts it back with
+ * `restore`; `onPaid` is SaveGame's `criticalActions`, so a paid build is in
+ * the WAL at once (registry.ts).
  */
 
 import type { EngineContext, GameModule } from '@/core/Engine';

@@ -570,8 +570,9 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   await engine.add(mining);
   // [v5] plan 1 task 4: the printer, on the play clock. After Mining, so a
   // CARGO BAY finished this frame is read by Mining's bar on the next one.
-  // Nothing calls start() yet (Task 5 wires the keys and the save).
-  const printer = new Printer({ universe });
+  // Nothing calls start() yet (a later task wires the keys). Task 5: a paid
+  // build goes to the WAL at once (onPaid), and the save holds the builds.
+  const printer = new Printer({ universe, onPaid: () => saveGame?.criticalActions() });
   await engine.add(printer);
   // [v4-resources] plan 6 task 4: I opens the hold, O jettisons, Enter sets the
   // beam. After Mining (opening ends its extraction), ahead of the feed. Refused
@@ -590,7 +591,8 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   progress(0.87, 'opening the logbook vault');
   saveGame = new SaveGame({
     // [v4-resources] plan 6 task 2: the beam's choice is saved (beamResource) and loaded back (setBeamResource).
-    world: { universe, worldState, shipLog, emergency, journal, cruise, input: engine.input, beamResource: () => mining.beamResource, setBeamResource: (r: Resource) => mining.setBeamResource(r) },
+    // [v5] plan 1 task 5: the printer's builds are saved and loaded back (printer).
+    world: { universe, worldState, shipLog, emergency, journal, cruise, input: engine.input, beamResource: () => mining.beamResource, setBeamResource: (r: Resource) => mining.setBeamResource(r), printer },
     store: boot.store,
     wal,
     lock: boot.lock,
@@ -600,7 +602,7 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   });
   await engine.add(saveGame);
   // The same world, for applySave: what the save holds goes back into these.
-  const saveWorld = { universe, worldState, shipLog, emergency, journal, cruise, input: engine.input, beamResource: () => mining.beamResource, setBeamResource: (r: Resource) => mining.setBeamResource(r) };
+  const saveWorld = { universe, worldState, shipLog, emergency, journal, cruise, input: engine.input, beamResource: () => mining.beamResource, setBeamResource: (r: Resource) => mining.setBeamResource(r), printer };
   // [v4-save] Task 6: put the save back and continue it — before flight starts,
   // so revisions go on and nothing the boot queued saves the opening world.
   const notices: string[] = [...boot.notices];

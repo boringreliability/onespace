@@ -166,7 +166,12 @@ export class SaveGame implements GameModule {
   continueFrom(save: Save | null): void {
     this.prev = save;
     this.revisionFloor = 0;
-    if (!save) this.newSaveId = crypto.randomUUID();
+    if (!save) {
+      this.newSaveId = crypto.randomUUID();
+      // [v5] A new game starts its play clock at 0: the same Universe may have run a game already
+      // (a load sets the clock from the save, in applySave).
+      this.world.universe.setPlaySeconds(0);
+    }
     this.sinceSaveS = save ? 0 : Number.POSITIVE_INFINITY;
     this.sinceIntervalS = 0;
     this.wanted.clear();
@@ -250,28 +255,53 @@ export class SaveGame implements GameModule {
    */
   critical(used: GameEvents['emergency:used']): void {
     if (!this.lock.writer || this.disposed) return;
-    const journal = this.world.journal;
     // R16: the whole payment goes to the WAL — the burn to here booked as
     // thrust first, then what the payment announced (propellant / cargo) and
     // the exit itself — under the seqs the next save will carry. A reload
     // applies them over the last durable save (bootLoad, dedup by seq).
+    this.bookBurn();
+    const entry = this.world.journal.noteEmergency(used);
+    const ok = this.writeCritical();
+    // R14 M4: not on disk is not silent (the autosave on the next tick still tries).
+    if (entry && !ok) bus.emit('log', { text: SAVE_FAILED_TEXT, tone: 'warn' });
+    this.wanted.add('emergency');
+  }
+
+  /**
+   * [v5] A paid action (the printer's `onPaid`: a build's price left the
+   * hold) goes to the WAL now, synchronously: the burn to here is booked and
+   * every pending journal entry not yet copied is appended under the game's
+   * saveId — what `critical` does after noting the exit (it goes through the
+   * same path). A reload applies them over the last durable save (dedup by
+   * seq), so the price is taken once and the build comes once. A reader tab
+   * writes nothing.
+   */
+  criticalActions(): void {
+    if (!this.lock.writer || this.disposed) return;
+    if (!this.writeCritical()) bus.emit('log', { text: SAVE_FAILED_TEXT, tone: 'warn' });
+  }
+
+  /** The burn to here, booked as thrust (R16), so the tank's books balance in the WAL too. */
+  private bookBurn(): void {
     const tank = this.world.universe.flight.propellant;
     if (tank) {
       this.syncBaseline(false);
-      journal.settleThrust(tank.massKg, OPENING_TANK_KG);
+      this.world.journal.settleThrust(tank.massKg, OPENING_TANK_KG);
     }
-    const entry = journal.noteEmergency(used);
-    let ok = entry !== null;
+  }
+
+  /** Book the burn and copy every pending entry above `walSeq` to the WAL; false if one was not written. */
+  private writeCritical(): boolean {
+    this.bookBurn();
+    let ok = true;
     // I1: each entry names its game, so a reload never applies it to another.
     const saveId = this.prev?.saveId ?? this.newSaveId;
-    for (const e of journal.peek()) {
+    for (const e of this.world.journal.peek()) {
       if (e.seq <= this.walSeq) continue;
       if (!this.wal.appendCritical(e, saveId)) ok = false;
       this.walSeq = Math.max(this.walSeq, e.seq);
     }
-    // R14 M4: not on disk is not silent (the autosave on the next tick still tries).
-    if (entry && !ok) bus.emit('log', { text: SAVE_FAILED_TEXT, tone: 'warn' });
-    this.wanted.add('emergency');
+    return ok;
   }
 
   /** Save now. True once the store holds it. */
