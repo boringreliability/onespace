@@ -297,3 +297,34 @@ describe('fuelKey carries the gate', () => {
     expect(after).not.toBe(before);
   });
 });
+
+// Task 6 review, I1: a held Enter is one press. The chart now stays open when
+// the gate says no, so the auto-repeats would each log the refusal again.
+describe('a held Enter on the chart (Task 6 review, I1; Review Focus 11)', () => {
+  const held = { ...enter, repeat: true };
+
+  it('Given the chart open, no selection and no drive, When Enter is pressed and held (14 auto-repeats), Then exactly one line NO JUMP DRIVE', () => {
+    const m = chart(null);
+    setGate(m, gateFor({ has: false, range: 0 }));
+    proto.onKeyDown.call(m, enter);
+    for (let i = 0; i < 14; i++) proto.onKeyDown.call(m, held);
+    expect(logs).toEqual([{ text: NO_JUMP_DRIVE, tone: 'warn' }]);
+    expect(requests).toEqual([]);
+  });
+
+  it('Given the chart open, a selection and no drive, When Enter is pressed and held, Then the request goes out once (MapMode then logs one refusal)', () => {
+    const m = chart('sys-b');
+    setGate(m, gateFor({ has: false, range: 0 }));
+    proto.onKeyDown.call(m, enter);
+    for (let i = 0; i < 14; i++) proto.onKeyDown.call(m, held);
+    expect(requests).toEqual(['sys-b']);
+  });
+
+  it('Given the chart open, a system out of range selected, When Enter is pressed and held, Then the request goes out once', () => {
+    const m = chart('sys-far');
+    setGate(m, gateFor({ has: true, range: 15 }));
+    proto.onKeyDown.call(m, enter);
+    for (let i = 0; i < 14; i++) proto.onKeyDown.call(m, held);
+    expect(requests).toEqual(['sys-far']);
+  });
+});
