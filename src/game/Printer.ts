@@ -197,15 +197,20 @@ export class Printer implements GameModule {
         b.waiting = true;
         return;
       }
-      if (!applyBuildAction(cargo, { kind: 'build-finish', recipe: b.recipe }).ok) {
+    }
+    // The slot is free before anyone hears of it: `build-finish` announces
+    // `build:action`, and a listener that settles again must not find the same
+    // build still due (it would be delivered twice).
+    this.builds[slot] = null;
+    if (cargo) {
+      const done = applyBuildAction(cargo, { kind: 'build-finish', recipe: b.recipe });
+      if (!done.ok && r.result.kind === 'part') {
+        // Refused (no room after all): the build goes back and waits.
         b.waiting = true;
+        if (this.builds[slot] === null) this.builds[slot] = b;
         return;
       }
-    } else if (cargo) {
-      applyBuildAction(cargo, { kind: 'build-finish', recipe: b.recipe });
     }
-    // The slot is free before anyone hears of it.
-    this.builds[slot] = null;
     if (r.result.kind === 'thing') this.universe.ship.install(r.result.thing);
     this.log(`BUILT · ${r.name}`, 'good');
     bus.emit('build:finished', { recipe: b.recipe });
