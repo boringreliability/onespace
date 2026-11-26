@@ -4,6 +4,8 @@
  * Sources:
  *  - `propellant:action` — every one, refused too (the payload carries `ok`);
  *  - `cargo:action` — only `result.ok`;
+ *  - `build:action` — only `result.ok` [v5]: a build started or finished, a
+ *    part thrown out (format 3);
  *  - an emergency exit: `noteEmergency` on the paying code path (R13: the one
  *    source in the game; the `emergency:used` that follows is not logged
  *    twice). An `emergency:used` nobody noted is still logged from the bus;
@@ -65,6 +67,10 @@ export class ActionJournal {
         if (!e.result.ok) return;
         if (Number.isFinite(e.result.fuelKg)) this.namedDeltaKg += e.result.fuelKg;
         this.push('cargo', { action: e.action, result: e.result });
+      }),
+      bus.on('build:action', (e) => {
+        if (!e.result.ok) return;
+        this.push('build', { action: e.action, result: e.result });
       }),
       bus.on('emergency:used', (e) => {
         // R13: the paying code path noted it already (noteEmergency) — one entry, one seq.
@@ -222,7 +228,8 @@ function maxSeq(entries: readonly ActionEntry[]): number {
 /**
  * At most `max` entries: the oldest fold into ONE checkpoint at the front (an
  * existing leading checkpoint folds in too). The checkpoint holds the NET
- * effect of what it absorbed — the prefix replayed from nothing — so replay
+ * effect of what it absorbed — the prefix replayed from nothing, [v5] its
+ * building in `build` when building moved anything — so replay
  * of the result equals replay of the input. (A jettison-all inside the prefix
  * is netted against the hold the prefix itself filled: the log starts at a new
  * game, with an empty hold. A `jettison` of one resource nets exactly from any
@@ -247,6 +254,16 @@ export function compactEntries(entries: readonly ActionEntry[], max: number = MA
   }
 
   const upToSeq = maxSeq(old);
+  // [v5] The build nets ride only when building moved anything (absent = zero, as a format 2 checkpoint).
+  const build = {
+    partsNet: net.parts,
+    installedNet: net.installed,
+    buildingNet: net.building,
+    spentKg: net.buildSpentKg,
+  };
+  const moved = [build.partsNet, build.installedNet, build.buildingNet, build.spentKg].some((rec) =>
+    Object.values(rec).some((v) => v !== 0),
+  );
   const checkpoint: ActionEntry = {
     seq: upToSeq,
     source: 'checkpoint',
@@ -258,6 +275,7 @@ export function compactEntries(entries: readonly ActionEntry[], max: number = MA
       minedByAsteroid: net.depletion,
       emergency: net.emergency,
       lastCannibalizeTimesUsed,
+      ...(moved ? { build } : {}),
     },
     wallMs: last.wallMs,
     orbitSeconds: last.orbitSeconds,

@@ -20,13 +20,14 @@ import type { z } from 'zod';
 
 import { bus, type GameEvents } from '@/core/EventBus';
 import { ShipLog, type LogEntry } from '@/game/Log';
+import type { SavedBuild } from '@/game/Printer';
 import { WorldState, type MinedEntry } from '@/game/worldState';
 import type { PlanetSpec, ScanResult, StarSystemSpec } from '@/gen/types';
-import { Cargo, CARGO_CAPACITY_KG, applyCargoAction, type CargoAction, type CargoResult } from '@/ship/cargo';
+import { Cargo, CARGO_CAPACITY_KG, applyCargoAction, type BuildAction, type BuildResult, type CargoAction, type CargoResult } from '@/ship/cargo';
 import { PROBE_TANK_CAPACITY_KG, Propellant } from '@/ship/propellant';
 import { applyAction, type PropellantAction } from '@/ship/travelCost';
 
-import { ActionEntrySchema, LogEntrySchema, LogSchema, MinedEntrySchema } from './schema';
+import { ActionEntrySchema, LogEntrySchema, LogSchema, MinedEntrySchema, SaveV3Schema } from './schema';
 
 // --- 1. type level -----------------------------------------------------------
 
@@ -47,6 +48,11 @@ export type DriftGuards = [
   Assert<Extends<CargoResult, PayloadIn<'cargo'>['result']>>,
   Assert<Extends<GameEvents['cargo:action'], PayloadIn<'cargo'>>>,
   Assert<Extends<GameEvents['emergency:used'], PayloadIn<'emergency'>>>,
+  // v5 sub-plan 1, Task 5 (format 3): the build source and the saved builds.
+  Assert<Extends<BuildAction, PayloadIn<'build'>['action']>>,
+  Assert<Extends<BuildResult, PayloadIn<'build'>['result']>>,
+  Assert<Extends<GameEvents['build:action'], PayloadIn<'build'>>>,
+  Assert<Extends<SavedBuild, z.input<typeof SaveV3Schema>['ship']['builds'][number]>>,
 ];
 
 // --- 2. runtime ---------------------------------------------------------------

@@ -19,7 +19,14 @@
  *    a cargo cannibalization empties the hold and adds `fuelKg` to the tank;
  *  - mined: the asteroid's depletion grows;
  *  - emergency: counted by kind;
- *  - checkpoint: its net effects are added.
+ *  - build (format 3; only ok entries count): a build-start opens a build
+ *    of its recipe and its price leaves — raw resources from the hold (and
+ *    into `buildSpentKg`), parts from `parts`; a build-finish closes one and
+ *    puts its part in `parts` or its thing in `installed`; a jettison-part
+ *    takes its `partsOut`. A cargo jettison-all or cannibalization empties
+ *    the parts too; its `kgOut` (the whole hold, parts included) is never
+ *    subtracted from anything;
+ *  - checkpoint: its net effects are added (`build`: absent = zero).
  *
  * Nothing is clamped: the deltas were measured on the real tank and hold.
  */
@@ -27,9 +34,21 @@
 import type { Resource } from '@/gen/belt';
 import { REPAIR_METAL_KG, REPAIR_SILICATE_KG } from '@/ship/cargo';
 import { cannibalizeLossFrac } from '@/ship/emergency';
+import { PART_IDS, PRINT_IDS, recipe, type PartId, type PrintId } from '@/ship/recipes';
+import { THING_IDS, type ThingId } from '@/ship/shipStats';
 import type { ActionEntry } from './schema';
 
-export interface ReplayState {
+/** [v5] What building did: the parts, the things, the open builds and the raw kg paid. */
+export interface BuildBooks {
+  parts: Record<PartId, number>;
+  installed: Record<ThingId, number>;
+  /** Open builds per print id (started and not finished). */
+  building: Record<PrintId, number>;
+  /** Raw resources build-starts paid, kg. */
+  buildSpentKg: Record<Resource, number>;
+}
+
+export interface ReplayState extends Partial<BuildBooks> {
   tank: { massKg: number; capacityLossFrac: number };
   cargo: Record<Resource, number>;
   /**
@@ -40,10 +59,30 @@ export interface ReplayState {
   emergency: { cannibalize: number; cannibalizeCargo: number; beacon: number };
 }
 
+/**
+ * A replay state with its build books. A state without them has seen no
+ * building: the books are opened (at zero) by the first entry that needs
+ * them, so a log of formats 1 and 2 replays to exactly the state it always did.
+ */
+export type FullReplayState = ReplayState & BuildBooks;
+
 const RESOURCES: readonly Resource[] = ['ice', 'metal', 'silicate', 'rare'];
 
 function perResource(): Record<Resource, number> {
   return { ice: 0, metal: 0, silicate: 0, rare: 0 };
+}
+
+function zerosOf<K extends string>(ids: readonly K[]): Record<K, number> {
+  const out = {} as Record<K, number>;
+  for (const id of ids) out[id] = 0;
+  return out;
+}
+
+/** `src`'s value for each id (missing: 0); a fresh object. */
+function copyOf<K extends string>(ids: readonly K[], src: Partial<Record<K, number>> | undefined): Record<K, number> {
+  const out = zerosOf(ids);
+  if (src) for (const id of ids) if (Object.prototype.hasOwnProperty.call(src, id)) out[id] = src[id] ?? 0;
+  return out;
 }
 
 /** An empty depletion map without a prototype (R25 I1). */
@@ -52,28 +91,53 @@ function depletionMap(): ReplayState['depletion'] {
 }
 
 /** Nothing at all: the start a checkpoint's net effects are measured from. */
-export function zeroState(): ReplayState {
+export function zeroState(): FullReplayState {
   return {
     tank: { massKg: 0, capacityLossFrac: 0 },
     cargo: perResource(),
     depletion: depletionMap(),
     emergency: { cannibalize: 0, cannibalizeCargo: 0, beacon: 0 },
+    parts: zerosOf(PART_IDS),
+    installed: zerosOf(THING_IDS),
+    building: zerosOf(PRINT_IDS),
+    buildSpentKg: perResource(),
   };
 }
 
 function copyState(s: ReplayState): ReplayState {
   const depletion = depletionMap();
   for (const [id, d] of Object.entries(s.depletion)) depletion[id] = { ...d };
-  return {
+  const out: ReplayState = {
     tank: { ...s.tank },
     cargo: { ...s.cargo },
     depletion,
     emergency: { ...s.emergency },
   };
+  // [v5] The build books ride only when the initial state has them (see FullReplayState).
+  if (s.parts) out.parts = copyOf(PART_IDS, s.parts);
+  if (s.installed) out.installed = copyOf(THING_IDS, s.installed);
+  if (s.building) out.building = copyOf(PRINT_IDS, s.building);
+  if (s.buildSpentKg) out.buildSpentKg = copyOf(RESOURCES, s.buildSpentKg);
+  return out;
 }
 
+/** `s` with every build book open (missing ones at zero), in place. */
+function books(s: ReplayState): FullReplayState {
+  s.parts ??= zerosOf(PART_IDS);
+  s.installed ??= zerosOf(THING_IDS);
+  s.building ??= zerosOf(PRINT_IDS);
+  s.buildSpentKg ??= perResource();
+  return s as FullReplayState;
+}
+
+/** Everything out of the hold: the raw resources and [v5] the parts (if the books are open). */
 function emptyHold(s: ReplayState): void {
   for (const r of RESOURCES) s.cargo[r] = 0;
+  if (s.parts) for (const p of PART_IDS) s.parts[p] = 0;
+}
+
+function isPartId(item: string): item is PartId {
+  return (PART_IDS as readonly string[]).includes(item);
 }
 
 function deplete(s: ReplayState, id: string): Record<Resource, number> {
@@ -133,6 +197,40 @@ export function applyEntry(s: ReplayState, e: ActionEntry): void {
       }
       break;
     }
+    case 'build': {
+      const { action: a, result: r } = e.payload;
+      if (!r.ok) break;
+      const b = books(s);
+      switch (a.kind) {
+        case 'build-start':
+          b.building[a.recipe] += 1;
+          for (const c of recipe(a.recipe).cost) {
+            if (isPartId(c.item)) {
+              b.parts[c.item] -= c.n;
+            } else {
+              b.cargo[c.item] -= c.n;
+              b.buildSpentKg[c.item] += c.n;
+            }
+          }
+          break;
+        case 'build-finish': {
+          b.building[a.recipe] -= 1;
+          const out = recipe(a.recipe).result;
+          if (out.kind === 'part') b.parts[out.part] += 1;
+          else if (out.kind === 'thing') b.installed[out.thing] += 1;
+          break;
+        }
+        case 'jettison-part':
+          b.parts[a.part] -= r.partsOut;
+          break;
+        default: {
+          // A build kind without a case here is a type error, not silently lost parts.
+          const unknownKind: never = a;
+          void unknownKind;
+        }
+      }
+      break;
+    }
     case 'mined':
       deplete(s, e.payload.id)[e.payload.resource] += e.payload.kg;
       break;
@@ -153,11 +251,25 @@ export function applyEntry(s: ReplayState, e: ActionEntry): void {
       s.emergency.cannibalize += p.emergency.cannibalize;
       s.emergency.cannibalizeCargo += p.emergency.cannibalizeCargo;
       s.emergency.beacon += p.emergency.beacon;
+      if (p.build) {
+        const b = books(s);
+        for (const id of PART_IDS) b.parts[id] += p.build.partsNet[id];
+        for (const id of THING_IDS) b.installed[id] += p.build.installedNet[id];
+        for (const id of PRINT_IDS) b.building[id] += p.build.buildingNet[id];
+        for (const r of RESOURCES) b.buildSpentKg[r] += p.build.spentKg[r];
+      }
       break;
+    }
+    default: {
+      // A source without a case here is a type error.
+      const unknownSource: never = e;
+      void unknownSource;
     }
   }
 }
 
+export function replay(initial: FullReplayState, actions: readonly ActionEntry[]): FullReplayState;
+export function replay(initial: ReplayState, actions: readonly ActionEntry[]): ReplayState;
 export function replay(initial: ReplayState, actions: readonly ActionEntry[]): ReplayState {
   const s = copyState(initial);
   for (const e of actions) applyEntry(s, e);
