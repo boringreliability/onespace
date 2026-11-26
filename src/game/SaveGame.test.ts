@@ -2207,3 +2207,88 @@ describe('plan 1 task 8 — Review Focus 2/3 live: build, beacon and cannibaliza
     expect(sh.builds.map((b) => b.recipe)).toEqual(['frame']);
   });
 });
+
+// =============================================================================
+// v5 sub-plan 1, Task 9 (phase A) — controller addition: a save that cannot be
+// BUILT (buildSave throws) on a gapped autosave. Since Task 8 (881d10e) the want
+// is dropped before `saveNow` is called; `saveNow` is fire-and-forget there
+// (`void`), so a throw in the capture became an unhandled rejection and the
+// want was gone. Pinned: no rejection escapes, and once the cause is gone a
+// later tick still saves (within the 5 s gap, long before the 120 s interval).
+// The throw is made in the world's first step of buildSave (`cruise.flushLeg`),
+// ahead of the journal drain, so nothing else is lost on the way.
+// =============================================================================
+
+describe('plan 1 task 9 — a gapped autosave whose save cannot be built', () => {
+  /** Run `fn` with the runner's unhandled-rejection listeners set aside; returns what went unhandled. */
+  async function unhandledDuring(fn: () => void | Promise<void>): Promise<unknown[]> {
+    const seen: unknown[] = [];
+    const saved = process.listeners('unhandledRejection');
+    process.removeAllListeners('unhandledRejection');
+    const on = (reason: unknown): void => void seen.push(reason);
+    process.on('unhandledRejection', on);
+    try {
+      await fn();
+      await flush();
+    } finally {
+      process.off('unhandledRejection', on);
+      for (const l of saved) process.on('unhandledRejection', l as (...a: unknown[]) => void);
+    }
+    return seen;
+  }
+
+  /** A rig whose buildSave throws while `broken.on` (cruise.flushLeg is its first step). */
+  function brokenRig() {
+    const r = rig();
+    const broken = { on: true };
+    (r.g.w as { cruise: unknown }).cruise = {
+      flushLeg: () => {
+        if (broken.on) throw new Error('buildSave failed (test)');
+      },
+      reset: () => undefined,
+    };
+    return { r, broken };
+  }
+
+  it('Given buildSave throws, When a landing asks for a save and SaveGame ticks, Then no promise rejection goes unhandled and nothing is stored', async () => {
+    const { r } = brokenRig();
+    const seen = await unhandledDuring(() => {
+      landed(r.g);
+      r.tick();
+    });
+    expect(seen).toEqual([]);
+    expect(r.s.saved).toHaveLength(0);
+  });
+
+  it('Given buildSave threw on a landing autosave, When the cause is gone and the game plays on for 5 s, Then a later tick saves it — once', async () => {
+    const { r, broken } = brokenRig();
+    await unhandledDuring(() => {
+      landed(r.g);
+      r.tick();
+    });
+    expect(r.s.saved).toHaveLength(0);
+    broken.on = false;
+    await unhandledDuring(async () => {
+      r.play(5, 0.5);
+    });
+    expect(r.s.saved).toHaveLength(1);
+    expect(SaveV3Schema.safeParse(r.s.saved[0]).success).toBe(true);
+  });
+
+  it('Given buildSave throws on a mine\'s autosave, When the cause is gone, Then the save that follows holds the mine (the cargo mine and the mined entry)', async () => {
+    const { r, broken } = brokenRig();
+    await unhandledDuring(() => {
+      mine(r.g, ASTEROID(), 'ice', 2_000);
+      r.tick();
+    });
+    broken.on = false;
+    await unhandledDuring(async () => {
+      r.play(5, 0.5);
+    });
+    expect(r.s.saved).toHaveLength(1);
+    const s = r.s.saved[0]!;
+    expect(s.ship.cargo.ice).toBe(2_000);
+    expect(s.actions.filter(isCargoMine)).toHaveLength(1);
+    expect(s.actions.filter(isMined)).toHaveLength(1);
+  });
+});

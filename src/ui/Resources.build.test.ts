@@ -382,7 +382,7 @@ interface GameOpts {
   /** The print recipes the ship knows; omitted: a new ship's (all of them). */
   known?: readonly PrintId[];
   /** Build the DOM (Resources.init). Default true. */
-  dom?: boolean;
+  dom?: boolean; /** [Task 9] the canvas handed to the screen (re-locked on close); omitted: none. */ canvas?: { requestPointerLock?: () => unknown } | null;
 }
 
 function game(o: GameOpts = {}) {
@@ -434,7 +434,7 @@ function game(o: GameOpts = {}) {
   offs.push(() => sg.dispose());
 
   // Not a fresh literal: `printer` is an option Resources does not have yet.
-  const opts = { universe: world, mining, cruise, warp, recovery, printer };
+  const opts = { universe: world, mining, cruise, warp, recovery, printer, ...(o.canvas !== undefined ? { canvas: o.canvas } : {}) };
   const screen = new Resources(opts as unknown as ConstructorParameters<typeof Resources>[0]);
 
   // The registry's order: the printer ahead of the screen; the save after.
@@ -1009,4 +1009,132 @@ describe('Task 8 — the review shots', () => {
       expect(possible, `${name}: ${JSON.stringify(want)}`).toContainEqual(want);
     });
   }
+});
+
+// =============================================================================
+// v5 sub-plan 1, Task 9 (phase A). Two lines of the rig above changed, each on
+// its own line (GameOpts.canvas, and `opts` passing it): no line number moved.
+//
+//  - DESIGN-1 §5.9 item 3: closing the screen (I or Esc) asks for the pointer
+//    lock again — once, after the mode is flight — as the pause sheet does on
+//    RESUME. Assumed surface: `ResourcesOptions.canvas?: { requestPointerLock?:
+//    () => unknown } | null`, asked through `requestPointerLockQuietly` on
+//    `close`, after `modes.go('flight')`. Opening, and a review shot shown and
+//    left, never ask.
+//  - Controller addition (Task 8 review M4): the screen always opens with the
+//    mark in HOLD. A mark left in BUILD on FRAME does not make the next
+//    opening's Enter a build. (Whether HOLD's own row is remembered stays
+//    unpinned.)
+// =============================================================================
+
+describe('Task 9 — closing the screen re-locks the pointer (DESIGN-1 §5.9 item 3)', () => {
+  function lockGame() {
+    const at: string[] = [];
+    const canvas = {
+      requestPointerLock: vi.fn(() => {
+        at.push(modes.base);
+        return Promise.resolve();
+      }),
+    };
+    const g = game({ canvas });
+    return { g, canvas, at };
+  }
+
+  it('Given the screen open, When I closes it, Then the pointer lock is asked for exactly once, with the mode already flight', () => {
+    const { g, canvas, at } = lockGame();
+    g.open();
+    expect(canvas.requestPointerLock).not.toHaveBeenCalled();
+    g.close();
+    expect(canvas.requestPointerLock).toHaveBeenCalledTimes(1);
+    expect(at).toEqual(['flight']);
+    g.frame(30);
+    expect(canvas.requestPointerLock).toHaveBeenCalledTimes(1);
+  });
+
+  it('Given the screen open, When Esc closes it, Then the pointer lock is asked for exactly once, with the mode already flight', () => {
+    const { g, canvas, at } = lockGame();
+    g.open();
+    g.key('Escape');
+    expect(modes.base).toBe('flight');
+    expect(canvas.requestPointerLock).toHaveBeenCalledTimes(1);
+    expect(at).toEqual(['flight']);
+  });
+
+  it('Given flight, When the screen opens (I), Then the pointer lock is not asked for', () => {
+    const { g, canvas } = lockGame();
+    g.open();
+    g.frame(30);
+    expect(canvas.requestPointerLock).not.toHaveBeenCalled();
+  });
+
+  it('Given a resources review shot, When it is shown and left, Then the pointer lock is not asked for', async () => {
+    const { g, canvas } = lockGame();
+    registerResourcesShots(g.screen);
+    const ctx = {} as EngineContext;
+    await setShot('resources-full', ctx);
+    clearShot(ctx);
+    expect(canvas.requestPointerLock).not.toHaveBeenCalled();
+  });
+
+  it('Given the screen open, When a review shot is shown over it and left, Then the lock is not asked for; When I then closes the screen, Then once', async () => {
+    const { g, canvas } = lockGame();
+    registerResourcesShots(g.screen);
+    g.open();
+    const ctx = {} as EngineContext;
+    await setShot('resources-full', ctx);
+    clearShot(ctx);
+    expect(canvas.requestPointerLock).not.toHaveBeenCalled();
+    expect(modes.base).toBe(RESOURCES_MODE);
+    g.close();
+    expect(canvas.requestPointerLock).toHaveBeenCalledTimes(1);
+  });
+
+  it('Given a canvas whose requestPointerLock rejects (Chrome right after an Esc release), When I closes the screen, Then it closes and nothing throws', () => {
+    const canvas = { requestPointerLock: vi.fn(() => Promise.reject(new Error('NotAllowedError (test)')).catch(() => undefined)) };
+    const g = game({ canvas });
+    g.open();
+    expect(() => g.close()).not.toThrow();
+    expect(modes.base).toBe('flight');
+  });
+
+  it('Given canvas null, When I closes the screen, Then it closes as before', () => {
+    const g = game({ canvas: null });
+    g.open();
+    expect(() => g.close()).not.toThrow();
+  });
+
+  it('Given no canvas handed, When I closes the screen, Then it closes as before', () => {
+    const g = game();
+    g.open();
+    expect(() => g.close()).not.toThrow();
+  });
+});
+
+describe('Task 9 — the screen always opens with the mark in HOLD (Task 8 review M4)', () => {
+  it('Given the mark left in BUILD on FRAME with 400 metal, When the screen is closed, opened again with I and Enter pressed, Then nothing is built: no build:action, the metal is all there, nothing paid', () => {
+    const g = game({ hold: { metal: 400 } });
+    g.open();
+    selectRecipe(g, 'frame');
+    g.close();
+    g.open();
+    g.key('Enter');
+    expect(g.builds).toEqual([]);
+    expect(g.cargo.kg('metal')).toBe(400);
+    expect(g.paid()).toBe(0);
+    expect(g.printer.slots().every((s) => s.recipe === null)).toBe(true);
+    expect(modes.base).toBe(RESOURCES_MODE);
+  });
+
+  it('Given the mark left in BUILD, When the screen is opened again, Then Enter sets the beam (HOLD\'s Enter), as it does on a first opening', () => {
+    const g = game({ hold: { metal: 400 } });
+    g.open();
+    selectRecipe(g, 'frame');
+    g.close();
+    g.mining.beamResource = 'rare';
+    g.open();
+    g.key('Enter');
+    // The HOLD row the mark is on (ice on a first opening; whether HOLD's row is remembered is not pinned).
+    expect(g.mining.beamResource).not.toBe('rare');
+    expect(g.builds).toEqual([]);
+  });
 });

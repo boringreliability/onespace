@@ -23,7 +23,7 @@ import { Quaternion, Vector3 } from 'three';
 import { bus } from '@/core/EventBus';
 import type { EngineContext } from '@/core/Engine';
 import type { ActionName } from '@/core/Input';
-import { FIELD_RADIUS_KM } from '@/gen/belt';
+import { FIELD_RADIUS_KM, type Resource } from '@/gen/belt';
 import { SOLAR_RADIUS } from '@/gen/types';
 import { CRUISE_DEFAULTS, arrivalClearanceKm, cruiseCapKmS, holdClearanceKm } from '@/ship/CruiseDrive';
 import { noseErrorRad } from '@/ship/cruiseSteer';
@@ -95,7 +95,7 @@ interface FieldRigOptions {
 const PLANET_R = 7_240;
 
 /** The ship `START_GAP_KM` above field 398 (along +Y), nose `nose`. */
-function fieldRig(nose: (toField: Vector3) => Vector3, opts: FieldRigOptions = {}): FieldRig {
+function fieldRig(nose: (toField: Vector3) => Vector3, opts: FieldRigOptions & { readonly beam?: () => Resource } = {}): FieldRig {
   const withBelt = opts.withBelt ?? true;
   const sys = startSystem();
   const field = fyssField(FIELD_K);
@@ -136,7 +136,7 @@ function fieldRig(nose: (toField: Vector3) => Vector3, opts: FieldRigOptions = {
   b.world.flight.worldPosition.copy(pos);
   b.frame();
 
-  const cruise = withBelt ? new Cruise({ universe: world, belt: b.belt }) : new Cruise({ universe: world });
+  const cruise = withBelt ? new Cruise({ universe: world, belt: b.belt, ...(opts.beam ? { beam: opts.beam } : {}) } as ConstructorParameters<typeof Cruise>[0]) : new Cruise({ universe: world });
   cruise.init();
 
   const axes = { pitch: 0, yaw: 0, roll: 0, throttle: 1, strafeX: 0, strafeY: 0, strafeZ: 0 };
@@ -489,3 +489,128 @@ describe('cruise to a belt field — the first target is ready (owner decision: 
   });
 });
 
+
+// =============================================================================
+// v5 sub-plan 1, Task 9 (phase A) — the arrival's first rock prefers what the
+// beam is set to (DESIGN-1 §5.9 item 1). Assumed surface, for the owner's
+// approval: `CruiseOptions.beam?: () => Resource`, read at the arrival (late
+// bound) and handed to `Belt.firstRockTarget` as `prefer`; registry.ts binds it
+// to `() => mining.beamResource` (Mining is built after Cruise, as `critical`
+// is bound to a SaveGame built later). The rig passes `beam` through a cast:
+// the option does not exist yet. Nothing above this block changed but three
+// lines of the rig, each on its own line (the `beam` option; line numbers stand).
+// =============================================================================
+
+describe('cruise to a belt field — the first rock follows the beam (plan 1, Task 9)', () => {
+  const RICH_KG = 1_000;
+  type RockEvent = { id: string; name: string | null };
+
+  function arriveWithBeam(beam: () => Resource, prepare?: (r: FieldRig) => void): { r: FieldRig; rocks: RockEvent[] } {
+    const r = fieldRig((toField) => toField, { offset: fieldFrame().r.multiplyScalar(START_GAP_KM), liveClock: true, beam });
+    prepare?.(r);
+    bus.emit('target:changed', { id: r.fieldId, name: `BELT · Fyss ${FIELD_K}` });
+    const rocks: RockEvent[] = [];
+    const off = bus.on('target:changed', (e) => {
+      if (e.id !== null && e.id.startsWith('ast:')) rocks.push({ id: e.id, name: e.name });
+    });
+    const prevCleanup = cleanup;
+    cleanup = () => {
+      off();
+      prevCleanup?.();
+    };
+    r.press.add('cruise');
+    let dropped = false;
+    for (let i = 0; i < 90 * 60; i++) {
+      const before = r.cruise.drive.phase;
+      r.step(H);
+      if (before === 'cruise' && r.cruise.drive.phase === 'dropping') dropped = true;
+      if (dropped && r.cruise.drive.phase === 'idle') return { r, rocks };
+    }
+    throw new Error(`no field arrival within 90 s (phase ${r.cruise.drive.phase})`);
+  }
+
+  function ranked(r: FieldRig): Array<{ id: string; km: number }> {
+    const w = new Vector3();
+    return fyssField(FIELD_K)
+      .asteroids.filter((a) => !r.b.belt.isDestroyed(a.id))
+      .map((a) => {
+        expect(r.b.belt.asteroidWorld(a.id, w)).toBe(true);
+        return { id: a.id, km: w.distanceTo(r.flight.worldPosition) - a.radiusKm };
+      })
+      .sort((x, y) => x.km - y.km);
+  }
+
+  function firstRock(r: FieldRig, rocks: RockEvent[]): RockEvent {
+    for (let i = 0; i < 60 && rocks.length === 0; i++) r.step(H);
+    expect(rocks.length, 'no target:changed to a rock after the field arrival').toBeGreaterThan(0);
+    return rocks[0]!;
+  }
+
+  /**
+   * Make the metal pick and the ice pick two different rocks: one rock X with
+   * ≥ 1 000 kg metal and < 1 000 kg ice; every ice-rich rock emptied of metal.
+   */
+  function splitIceFromMetal(rig: FieldRig): void {
+    const belt = rig.b.belt;
+    const rocks = fyssField(FIELD_K).asteroids;
+    const x = rocks.find((a) => a.composition.metal >= RICH_KG && a.composition.ice < RICH_KG) ?? rocks.find((a) => a.composition.metal >= RICH_KG);
+    expect(x, 'field 398 has a rock with ≥ 1 000 kg metal').toBeDefined();
+    const xIce = belt.remainingKg(x!.id, 'ice');
+    if (xIce >= RICH_KG) rig.b.worldState.recordMined(x!.id, 'ice', xIce - (RICH_KG - 1), 'local');
+    for (const a of rocks) {
+      if (a.id !== x!.id && belt.remainingKg(a.id, 'ice') >= RICH_KG) rig.b.worldState.recordMined(a.id, 'metal', belt.remainingKg(a.id, 'metal'), 'local');
+    }
+    expect(belt.remainingKg(x!.id, 'metal')).toBeGreaterThanOrEqual(RICH_KG);
+  }
+
+  it('Given the beam set to metal (read at the arrival, not when Cruise was built), When the field is reached, Then target:changed selects the nearest rock with ≥ 1 000 kg metal — not the nearest ice-rich one — named as Tab names it', () => {
+    let beam: Resource = 'ice';
+    const { r, rocks } = arriveWithBeam(
+      () => beam,
+      (rig) => {
+        splitIceFromMetal(rig);
+        beam = 'metal';
+      },
+    );
+    const order = ranked(r);
+    const metal = order.find((x) => r.b.belt.remainingKg(x.id, 'metal') >= RICH_KG);
+    const ice = order.find((x) => r.b.belt.remainingKg(x.id, 'ice') >= RICH_KG) ?? order[0];
+    expect(metal, 'a metal-rich rock is left').toBeDefined();
+    expect(metal!.id, 'the fixture keeps the metal pick and the ice pick apart').not.toBe(ice!.id);
+    const got = firstRock(r, rocks);
+    expect(got.id).toBe(metal!.id);
+    expect(got.name).toBe(beltTargetName(got.id));
+  });
+
+  it('Given the beam set to metal and no rock with ≥ 1 000 kg metal left, When the field is reached, Then the nearest rock is selected', () => {
+    const { r, rocks } = arriveWithBeam(
+      () => 'metal',
+      (rig) => {
+        for (const a of fyssField(FIELD_K).asteroids) rig.b.worldState.recordMined(a.id, 'metal', rig.b.belt.remainingKg(a.id, 'metal'), 'local');
+      },
+    );
+    const order = ranked(r);
+    for (const x of order) expect(r.b.belt.remainingKg(x.id, 'metal')).toBeLessThan(RICH_KG);
+    const got = firstRock(r, rocks);
+    expect(got.id).toBe(order[0]!.id);
+  });
+
+  it('Given the beam on ice, When the field is reached, Then the nearest ice-rich rock is selected, as without a beam', () => {
+    const { r, rocks } = arriveWithBeam(() => 'ice');
+    const want = ranked(r).find((x) => r.b.belt.remainingKg(x.id, 'ice') >= RICH_KG);
+    expect(want).toBeDefined();
+    expect(firstRock(r, rocks).id).toBe(want!.id);
+  });
+});
+
+describe('registry.ts hands Cruise the beam (source, plan 1, Task 9)', () => {
+  it('Given registry.ts, Then new Cruise({ … }) gets beam: () => … mining.beamResource (late bound: Mining is built after Cruise)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { fileURLToPath } = await import('node:url');
+    const src = readFileSync(fileURLToPath(new URL('./registry.ts', import.meta.url)), 'utf8');
+    const at = src.indexOf('new Cruise(');
+    expect(at).toBeGreaterThanOrEqual(0);
+    const args = src.slice(at, src.indexOf('engine.add', at));
+    expect(args).toMatch(/\bbeam\s*:\s*\(\)\s*=>[^,}]*\bmining\b[^,}]*\bbeamResource\b/);
+  });
+});
