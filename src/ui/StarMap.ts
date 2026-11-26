@@ -1184,6 +1184,8 @@ export class StarMap implements GameModule {
           this.setVal(this.confirmVals, 'dist', formatLy(sel.distanceLy));
           this.setVal(this.confirmVals, 'eta', formatDuration(this.jumpSeconds(sel.distanceLy)));
           this.setFuelVal(this.confirmVals, sel.distanceLy, sel.id === this.originId, sel.id);
+          // [v5] Never offer the jump the gate refuses (the cost cell says why).
+          this.setVal(this.confirmVals, 'hint', confirmHint(this.gateFor({ id: sel.id, distanceLy: sel.distanceLy })));
           this.setVal(
             this.confirmVals,
             'class',
@@ -1540,6 +1542,18 @@ export function jumpCostCell(
   return { text: row.text, warn: row.tone === 'warn' };
 }
 
+/** [v5] The confirm column's words after [ENTER] when the gate refuses the jump. */
+export const CONFIRM_REFUSED_TEXT = 'NO JUMP';
+
+/**
+ * [v5] The confirm column's words after [ENTER]: `ENGAGE JUMP` without a gate
+ * or when it says yes; never ENGAGE when it refuses (no drive, out of range) —
+ * the chart must not offer what the gate and the log then refuse.
+ */
+export function confirmHint(gate?: JumpGate): string {
+  return gate && !gate.ok ? CONFIRM_REFUSED_TEXT : 'ENGAGE JUMP';
+}
+
 export function spectralFromTemperature(k: number): SpectralClass {
   if (k >= 30000) return 'O';
   if (k >= 10000) return 'B';
@@ -1672,7 +1686,7 @@ const STARMAP_HTML = /* html */ `
     <div class="col"><span>COST</span><div data-v="fuel">--</div></div>
     <div class="col"><span>CLASS</span><div data-v="class">--</div></div>
   </div>
-  <div class="acts"><b>[ENTER]</b> ENGAGE JUMP<i></i><b>[ESC]</b> CANCEL</div>
+  <div class="acts"><b>[ENTER]</b><span data-v="hint">ENGAGE JUMP</span><i></i><b>[ESC]</b> CANCEL</div>
 </div>
 
 <div class="os-sm-empty">
