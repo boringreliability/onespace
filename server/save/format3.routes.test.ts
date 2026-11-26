@@ -225,3 +225,27 @@ describe('save format 3 on the server (plan 1 task 5)', () => {
     });
   }
 });
+
+// -----------------------------------------------------------------------------
+// Task 5 review, M2: a stored base digest that is not a digest is no base.
+
+describe('resolve against a corrupt save_revisions digest (Task 5 review, M2)', () => {
+  it('Given a head whose save_revisions digest is {} and a diverged device save with more tank loss and more emergencies, When resolved keeping "cloud", Then 200 and the cloud save is not charged the device’s whole loss or its emergencies', async () => {
+    const a = await mkUser('a');
+    const base = structuredClone(v2golden) as unknown as Save3;
+    base.revision = 5;
+    const stored = await putSave(t.sql, a.id, { deviceId: DEV_A, base: null, save: base as unknown as Save });
+    expect(stored.kind).toBe('stored');
+    await t.sql`update save_revisions set digest = '{}'::jsonb where user_id = ${a.id}`;
+
+    const device = mk3(6);
+    (device.ship as unknown as { propellant: { capacityLossFrac: number } }).propellant.capacityLossFrac = 0.5;
+    (device.ship as unknown as { emergencyTimesUsed: number }).emergencyTimesUsed = 3;
+    const res = await resolve(a, 'cloud', device, head(base), head(base), DEV_B);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { save: Save3 };
+    const ship = body.save.ship as unknown as { propellant: { capacityLossFrac: number }; emergencyTimesUsed: number };
+    expect(ship.propellant.capacityLossFrac).toBe(0.1);
+    expect(ship.emergencyTimesUsed).toBe(1);
+  });
+});
