@@ -877,7 +877,8 @@ const CSS = /* css */ `
 .os-rs-col.is-active { color: var(--amber); border-bottom-color: rgba(255,180,84,0.45); }
 /* [v5] PARTS: a sub-heading under the four hold lines, then one line per part. */
 .os-rs-box { display: contents; }
-.os-rs-col-parts { grid-column: 1 / 4; margin-top: 8px; padding-bottom: 4px; }
+/* No taller than a line: the BUILD row beside it keeps the rhythm. */
+.os-rs-col-parts { grid-column: 1 / 4; padding-bottom: 2px; line-height: 11px; align-self: end; }
 .os-rs-part { grid-column: 2 / 4; color: #a7b0b5; white-space: nowrap; }
 .os-rs-part.is-selected { color: var(--amber); text-shadow: 0 0 6px rgba(255,180,84,0.35); }
 .os-rs-line { display: contents; color: #a7b0b5; }

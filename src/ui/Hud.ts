@@ -2674,6 +2674,8 @@ const CSS = /* css */ `
    place, unseen); hidden past the printers there are; idle is the label alone. */
 .os-hud .os-act.os-void { display: none; }
 .os-hud .os-act-key.os-act-nokey { visibility: hidden; }
+/* FRAME  62 %: the two spaces of printStatusText are kept (the screen's printer lines keep them too). */
+.os-hud .os-act-print .os-act-text { white-space: pre; }
 .os-hud .os-act[data-tone='idle'] .os-act-label { opacity: 0.5; }
 /* VEL while a targeted rock is slow enough to mine: the box lights up. */
 .os-hud .os-vel[data-tone='ok'] .os-gauge-box { border-color: var(--os-amber); box-shadow: 0 0 18px rgba(0, 0, 0, 0.55), inset 0 0 8px rgba(255, 180, 84, 0.28); }
