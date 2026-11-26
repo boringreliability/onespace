@@ -21,7 +21,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PRINT_IDS } from '@/ship/recipes';
+import { PRINT_IDS, type PrintId } from '@/ship/recipes';
 import { loadForBoot, mergeCritical, SAVE_NEWER_TEXT } from './bootLoad';
 import v2golden from './fixtures/v2-golden.json';
 import { memoryStore } from './memoryStore';
@@ -74,7 +74,7 @@ interface Ship3 {
   parts: Record<string, number>;
   inheritedDrive: boolean;
   knownRecipes: string[];
-  builds: Array<{ recipe: string; remainingS: number }>;
+  builds: Array<{ recipe: PrintId; remainingS: number }>;
   [k: string]: unknown;
 }
 type Save3 = Omit<Save, 'ship'> & { ship: Save['ship'] & Ship3; savedAt: Save['savedAt'] & { playSeconds?: number } };

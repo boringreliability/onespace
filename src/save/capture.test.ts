@@ -214,7 +214,7 @@ describe('buildSave — identity', () => {
     g.frames(2);
     vi.setSystemTime(WALL + 12_345);
     const s = buildSave(g.w, null);
-    expect(s.savedAt).toEqual({ wallMs: WALL + 12_345, orbitSeconds: g.u.orbitSeconds });
+    expect(s.savedAt).toEqual({ wallMs: WALL + 12_345, orbitSeconds: g.u.orbitSeconds, playSeconds: g.u.playSeconds });
     expect(s.savedAt.orbitSeconds).toBeGreaterThan(0);
   });
 });
@@ -244,6 +244,11 @@ describe('buildSave — player, ship and world, separately (P2)', () => {
       cargo: g.u.cargo.snapshot(),
       emergencyTimesUsed: 3,
       beamResource: 'ice',
+      installed: { 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 },
+      inheritedDrive: false,
+      parts: { frame: 0, circuit: 0, coil: 0 },
+      knownRecipes: ['frame', 'circuit', 'coil', 'cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive'],
+      builds: [],
     });
     expect(s.ship.cargo.metal).toBe(700);
   });

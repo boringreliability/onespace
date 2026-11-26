@@ -1155,8 +1155,8 @@ describe('save format 2 (plan 6 task 1)', () => {
     const res = await put(a, s, null);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ revision: 4 });
-    expect(await (await get(a)).json()).toEqual({ revision: 4, save: s });
-    expect((await headRow(a.id))?.body).toEqual(s);
+    expect(await (await get(a)).json()).toEqual({ revision: 4, save: lifted(s as unknown as SaveV1) });
+    expect((await headRow(a.id))?.body).toEqual(lifted(s as unknown as SaveV1));
     const acts = await t.sql<{ entry: { payload: { action: { kind: string } } } }[]>`select entry from actions where user_id = ${a.id} order by seq`;
     expect(acts).toHaveLength(ACTIONS_IN_GOLDEN + 1);
     expect(acts.at(-1)!.entry.payload.action.kind).toBe('jettison');
