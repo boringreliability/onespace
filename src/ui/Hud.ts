@@ -660,8 +660,11 @@ export class Hud implements GameModule {
   // behind the resources sheet (setBlocks), and what is on the glass now.
   private elActs!: HTMLElement;
   private elLog!: HTMLElement;
+  // [v5] plan 1 task 9: PROP's Δv row, hidden behind the sheet with CARGO.
+  private elPropDv!: HTMLElement;
   private blockCargo = true;
   private blockActions = true;
+  private blockDeltaV = true;
   private blockLog = true;
   // VEL's tone (setSpeedOk): ok while a targeted rock's speed allows mining.
   private elVel: HTMLElement | null = null;
@@ -1051,6 +1054,10 @@ export class Hud implements GameModule {
     if (b.actions !== this.blockActions) {
       this.blockActions = b.actions;
       this.elActs.classList.toggle('os-behind', !b.actions);
+    }
+    if (b.deltaV !== this.blockDeltaV) {
+      this.blockDeltaV = b.deltaV;
+      this.elPropDv.classList.toggle('os-behind', !b.deltaV);
     }
     if (b.log !== this.blockLog) {
       this.blockLog = b.log;
@@ -1670,6 +1677,7 @@ export class Hud implements GameModule {
     const bar = el('div', 'os-prop-track', prop);
     this.vPropFill = new CssVar(el('i', 'os-prop-fill', bar), '--fill', 0.002, 3);
     const dvRow = el('div', 'os-prop-dv', prop);
+    this.elPropDv = dvRow;
     el('span', 'os-label', dvRow, 'Δv');
     this.tPropDv = new TextSlot(el('span', 'os-num', dvRow));
     el('span', 'os-unit', dvRow, 'km/s');
