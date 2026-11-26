@@ -58,11 +58,12 @@ import { requestPointerLockQuietly } from '@/ui/pointerLock';
 import type { Printer, PrinterView } from '@/game/Printer';
 import { applyBuildAction, applyCargoAction, type Cargo } from '@/ship/cargo';
 import { buildRefusal, type BuildRefusal, type HoldView } from '@/ship/printRules';
-import { ITEM_NAME, PART_IDS, PRINT_IDS, partWeightKg, type PartId, type PrintId, type RecipeId } from '@/ship/recipes';
+import { ITEM_NAME, PRINT_IDS, type PartId, type PrintId, type RecipeId } from '@/ship/recipes';
 import { DEFAULT_SHIP_STATS, NOTHING_INSTALLED, type Installed } from '@/ship/shipStats';
 import type { Propellant } from '@/ship/propellant';
 import {
   RESOURCE_ORDER,
+  holdMassKg,
   resourcesKey,
   resourcesView,
   type ResourcesColumn,
@@ -132,6 +133,8 @@ export interface ResourcesOptions {
 const EMPTY_HOLD: Readonly<Record<Resource, number>> = Object.freeze({ ice: 0, rare: 0, metal: 0, silicate: 0 });
 const NO_PARTS: Readonly<Record<PartId, number>> = Object.freeze({ frame: 0, circuit: 0, coil: 0 });
 const NOTHING_KNOWN: readonly PrintId[] = Object.freeze([]);
+/** The refusal row without a printer (liveView never asks then; a safe answer if it did). */
+const NO_PRINTER: BuildRefusal = Object.freeze({ reason: 'unknown' as const });
 
 interface HoldRowEls {
   readonly row: HTMLElement;
@@ -375,8 +378,11 @@ export class Resources implements GameModule {
     return this.opts.universe.ship?.known ?? NOTHING_KNOWN;
   }
 
-  /** The printer's refusal, asked per row (bound once). Undefined without a printer. */
-  private readonly refusal = (id: PrintId): BuildRefusal | null => this.opts.printer!.refusal(id);
+  /** The printer's refusal, asked per row (bound once). Without a printer: blocked, never a false READY. */
+  private readonly refusal = (id: PrintId): BuildRefusal | null => {
+    const printer = this.opts.printer;
+    return printer ? printer.refusal(id) : NO_PRINTER;
+  };
 
   /**
    * What the screen shows now, from the live hold, the beam, Mining's rows and
@@ -605,7 +611,7 @@ export class Resources implements GameModule {
       grid.appendChild(h);
       return h;
     };
-    this.colEls = [heading(holdCol, 'os-rs-col-hold'), heading(beamCol, 'os-rs-col-beam'), heading(buildCol, 'os-rs-col-uses')];
+    this.colEls = [heading(holdCol, 'os-rs-col-hold'), heading(beamCol, 'os-rs-col-beam'), heading(buildCol, 'os-rs-col-build')];
 
     this.holdRows = RESOURCE_ORDER.map((_, i) => {
       const row = document.createElement('div');
@@ -707,10 +713,7 @@ function shotRefusal(
   printers: readonly PrinterView[],
   installed: Installed,
 ): (id: PrintId) => BuildRefusal | null {
-  let heldKg = 0;
-  for (const r of RESOURCE_ORDER) heldKg += cargo[r];
-  for (const p of PART_IDS) heldKg += parts[p] * partWeightKg(p);
-  const hold: HoldView = { kg: (r) => cargo[r], parts: (p) => parts[p], freeKg: Math.max(0, capacityKg - heldKg) };
+  const hold: HoldView = { kg: (r) => cargo[r], parts: (p) => parts[p], freeKg: Math.max(0, capacityKg - holdMassKg(cargo, parts)) };
   const building: PrintId[] = [];
   for (const p of printers) if (p.recipe !== null) building.push(p.recipe);
   return (id) => buildRefusal({ id, known: PRINT_IDS, installed, inheritedDrive: false, building, printers: printers.length, hold });
@@ -892,7 +895,7 @@ const CSS = /* css */ `
 }
 .os-rs-col-hold { grid-column: 1 / 4; }
 .os-rs-col-beam { grid-column: 4; text-align: center; }
-.os-rs-col-uses { grid-column: 5 / 9; }
+.os-rs-col-build { grid-column: 5 / 9; }
 .os-rs-col.is-active { color: var(--amber); border-bottom-color: rgba(255,180,84,0.45); }
 /* [v5] PARTS: a sub-heading under the four hold lines, then one line per part. */
 .os-rs-box { display: contents; }

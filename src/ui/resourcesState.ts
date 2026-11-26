@@ -185,6 +185,18 @@ function heldCount(parts: Readonly<Record<PartId, number>> | undefined, p: PartI
   return wholeCount(parts?.[p]);
 }
 
+/**
+ * What the hold weighs: the four resources (finite, above zero) and the parts
+ * held (DESIGN-1 §5.4: a part weighs its raw price). The sheet's header and
+ * the review shots' free room both read it.
+ */
+export function holdMassKg(cargo: Readonly<Record<Resource, number>>, parts?: Readonly<Record<PartId, number>>): number {
+  let total = 0;
+  for (const r of RESOURCE_ORDER) total += heldKg(cargo, r);
+  for (const p of PART_IDS) total += heldCount(parts, p) * partWeightKg(p);
+  return total;
+}
+
 function columnOf(m: Marks): ResourcesColumn {
   return m.column === 'build' ? 'build' : 'hold';
 }
@@ -239,14 +251,12 @@ export function resourcesView(s: ResourcesViewInput): ResourcesView {
   const holdAt = column === 'hold' ? holdIndex(s, parts) : -1;
   const buildAt = column === 'build' ? buildIndex(s, recipes) : -1;
 
-  let total = 0;
   const hold = RESOURCE_ORDER.map((resource, i) => {
     const kg = heldKg(s.cargo, resource);
-    total += kg;
     return { resource, text: `${NAME[resource]} ${formatKg(kg)} KG`, selected: i === holdAt, beam: resource === beam };
   });
-  // The parts weigh in the hold too (DESIGN-1 §5.4: a part weighs its raw price).
-  for (const p of PART_IDS) total += heldCount(s.parts, p) * partWeightKg(p);
+  // The parts weigh in the hold too.
+  const total = holdMassKg(s.cargo, s.parts);
   const partLines = parts.map((part, i) => ({
     part,
     text: `${ITEM_NAME[part]} ${heldCount(s.parts, part)}`,
