@@ -49,6 +49,30 @@ export function isPartId(v: unknown): v is PartId {
   return (PART_IDS as readonly unknown[]).includes(v);
 }
 
+/** Every item a recipe can need: the four resources and the parts, by value. */
+const NEED_ITEMS: readonly unknown[] = Object.keys(ITEM_NAME);
+
+/**
+ * A whitelist (Task 7 review M3): true only for a refusal these rules give —
+ * one of the five reasons, and for `need` an item that exists. Anything else
+ * (an unknown reason, a missing or made-up item, a non-object) is not one.
+ */
+export function isBuildRefusal(x: unknown): x is BuildRefusal {
+  if (typeof x !== 'object' || x === null) return false;
+  const reason = (x as { reason?: unknown }).reason;
+  switch (reason) {
+    case 'unknown':
+    case 'cap':
+    case 'hold-full':
+    case 'printer-busy':
+      return true;
+    case 'need':
+      return NEED_ITEMS.includes((x as { item?: unknown }).item);
+    default:
+      return false;
+  }
+}
+
 /** How much of `item` the hold has: whole parts for a part, kg for a resource. */
 export function amountHeld(hold: HoldView, item: Resource | PartId): number {
   return isPartId(item) ? hold.parts(item) : hold.kg(item);
