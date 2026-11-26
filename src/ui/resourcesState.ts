@@ -48,7 +48,7 @@ import type { PrinterView } from '@/game/Printer';
 import { formatKg } from '@/game/miningRules';
 import { JETTISON_STEP_KG } from '@/ship/cargo';
 import { isPartId, isPrintId, refusalText, type BuildRefusal } from '@/ship/printRules';
-import { ITEM_NAME, PART_IDS, RECIPES, costText, partWeightKg, type PartId, type PrintId, type RecipeId } from '@/ship/recipes';
+import { ITEM_NAME, PART_IDS, RECIPES, costText, partWeightKg, recipe, type PartId, type PrintId, type RecipeId } from '@/ship/recipes';
 import { wholeCount } from '@/ship/shipStats';
 import { READY_TEXT, actionRow, type ActionTone } from './actionRows';
 import { printStatusText } from './printRows';
@@ -88,6 +88,31 @@ export type ResourcesColumn = 'hold' | 'build';
 
 /** What a printer row says when the screen is given no refusal rule: never a false READY. */
 const NO_RULE: BuildRefusal = Object.freeze({ reason: 'unknown' as const });
+
+const ITEMS: readonly unknown[] = Object.keys(ITEM_NAME);
+
+/**
+ * A refusal as the rules give it, or NO_RULE for anything else (Task 7 review
+ * M3): a whitelist, so a value that is not a known refusal never throws in
+ * `refusalText` and never reads READY — it is blocked.
+ */
+function knownRefusal(r: unknown): BuildRefusal {
+  if (typeof r !== 'object' || r === null) return NO_RULE;
+  const reason = (r as { reason?: unknown }).reason;
+  switch (reason) {
+    case 'unknown':
+    case 'cap':
+    case 'hold-full':
+    case 'printer-busy':
+      return { reason };
+    case 'need': {
+      const item = (r as { item?: unknown }).item;
+      return ITEMS.includes(item) ? { reason: 'need', item: item as Resource | PartId } : NO_RULE;
+    }
+    default:
+      return NO_RULE;
+  }
+}
 
 export interface ResourcesView {
   header: string;
@@ -245,7 +270,7 @@ export function resourcesView(s: ResourcesViewInput): ResourcesView {
   }));
 
   const build = recipes.map((id, i) => {
-    const r = RECIPES.find((x) => x.id === id)!;
+    const r = recipe(id);
     let status: string;
     let tone: ActionTone;
     if (id === 'refine' || id === 'repair') {
@@ -256,7 +281,7 @@ export function resourcesView(s: ResourcesViewInput): ResourcesView {
       tone = row.tone;
     } else {
       const refusal = s.refusal ? s.refusal(id) : NO_RULE;
-      status = refusal === null ? READY_TEXT : refusalText(refusal);
+      status = refusal === null ? READY_TEXT : refusalText(knownRefusal(refusal));
       tone = refusal === null ? 'ready' : 'blocked';
     }
     return { id, label: r.name, cost: costText(r), status, tone, selected: i === buildAt };
