@@ -47,7 +47,7 @@ const ctx = {
 };
 
 describe('migrate — a v1 save', () => {
-  it('Given the golden v1 save, Then migrate lifts it to format 2 (beamResource ice, nothing else changed), from format 1', () => {
+  it('Given the golden v1 save, Then migrate lifts it to format 3 (beamResource ice, nothing else changed), from format 1', () => {
     const r = migrate(goldenCopy());
     expect(r.ok).toBe(true);
     if (!r.ok) return;
@@ -351,7 +351,7 @@ function goldenV2(): LooseSave {
   return s;
 }
 
-describe('migrate — format 1 is lifted to format 2 (plan 6 task 1, Review Focus 1)', () => {
+describe('migrate — format 1 is lifted to format 3 (plan 6 task 1, Review Focus 1)', () => {
   it('Given the fixtures folder, Then it holds at least two format 1 saves, one with a checkpoint and a long log (the precondition of the upgrade tests)', () => {
     const fx = formatOneFixtures();
     expect(fx.map((f) => f.name).sort()).toEqual(expect.arrayContaining(['v1-golden.json', 'v1-long-checkpoint.json']));
@@ -363,7 +363,7 @@ describe('migrate — format 1 is lifted to format 2 (plan 6 task 1, Review Focu
 
   for (const f of formatOneFixtures()) {
     describe(f.name, () => {
-      it(`Given ${f.name} (format 1), When migrated, Then it is format 2, migratedFrom 1, beamResource "ice", and nothing else changed`, () => {
+      it(`Given ${f.name} (format 1), When migrated, Then it is format 3, migratedFrom 1, beamResource "ice", and nothing else changed`, () => {
         const before = SaveV1Schema.parse(structuredClone(f.raw));
         const r = migrate(structuredClone(f.raw));
         expect(r.ok, r.ok ? '' : r.issues.join('; ')).toBe(true);
@@ -373,6 +373,9 @@ describe('migrate — format 1 is lifted to format 2 (plan 6 task 1, Review Focu
         expect(out.format).toBe(3);
         expect(out.ship.beamResource).toBe('ice');
         delete out.ship.beamResource;
+        // Format 3's fields too: what is left is format 1 as it was.
+        for (const k of ['installed', 'inheritedDrive', 'parts', 'knownRecipes', 'builds']) delete (out.ship as Record<string, unknown>)[k];
+        delete (out.savedAt as Record<string, unknown>).playSeconds;
         out.format = 1;
         expect(out).toEqual(before);
       });
@@ -517,7 +520,7 @@ describe('migrate — a save from a newer version is named as one (plan 6 task 1
     }
   });
 
-  it('Given format 3 with garbage inside (the content is never read), Then still newer-build', () => {
+  it('Given format 4 with garbage inside (the content is never read), Then still newer-build', () => {
     const r = migrate({ format: 4, ship: 'whatever' });
     expect(r.ok).toBe(false);
     if (r.ok) return;

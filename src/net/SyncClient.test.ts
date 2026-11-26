@@ -2688,7 +2688,7 @@ describe('Review fix I1 (plan 6 task 1) — a pending resolve across the format 
 
   const UNUSABLE: Array<[string, () => Record<string, unknown>, 'invalid' | 'newer-build']> = [
     ['garbage (saveId and revision, nothing else readable)', () => ({ saveId: GAME_X, revision: 9, junk: true }), 'invalid'],
-    ['a newer format (3)', () => ({ ...save({ revision: 9 }), format: 4 }), 'newer-build'],
+    ['a newer format (4)', () => ({ ...save({ revision: 9 }), format: 4 }), 'newer-build'],
   ];
 
   it.each(UNUSABLE)(

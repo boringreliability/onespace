@@ -64,6 +64,7 @@ function digest(o: Partial<Omit<ShipDigest, 'cargo'>> & { cargo?: Partial<Record
     capacityLossFrac: o.capacityLossFrac ?? 0,
     cargo: { ...ZERO_CARGO, ...o.cargo },
     emergencyTimesUsed: o.emergencyTimesUsed ?? 0,
+    buildSpentKg: { ice: 0, metal: 0, silicate: 0, rare: 0 },
   };
 }
 
@@ -281,7 +282,7 @@ describe('resolveSameGame — revision, identity, what is kept, purity', () => {
     expect(out.actions.length).toBeGreaterThan(0);
   });
 
-  it('Given any resolved result, Then it passes SaveV2Schema.parse', () => {
+  it('Given any resolved result, Then it passes SaveV3Schema.parse', () => {
     const base = digest({ tankKg: 12_000, cargo: { ice: 500, metal: 300 }, emergencyTimesUsed: 0 });
     const out = resolveSameGame(
       save({ tank: 11_000, cargo: { ice: 800 }, loss: 0.9, entries: [mined(A1, 'ice', 100, 1_000)] }),

@@ -1367,10 +1367,12 @@ describe('the beam\'s choice through a save (plan 6 task 2)', () => {
     const built = buildSave(a.w, null);
     a.dispose();
     vi.stubGlobal('localStorage', new MemoryStorage());
-    // The same save as a format 1 build wrote it: no beamResource, no jettison.
-    const v1 = structuredClone(built) as unknown as { format: number; ship: Record<string, unknown> };
+    // The same save as a format 1 build wrote it: no beamResource, no jettison, nothing of format 3.
+    const v1 = structuredClone(built) as unknown as { format: number; savedAt: Record<string, unknown>; ship: Record<string, unknown> };
     v1.format = 1;
     delete v1.ship.beamResource;
+    for (const k of ['installed', 'inheritedDrive', 'parts', 'knownRecipes', 'builds']) delete v1.ship[k];
+    delete v1.savedAt.playSeconds;
     const m = migrate(JSON.parse(JSON.stringify(v1)));
     expect(m.ok).toBe(true);
     if (!m.ok) return;

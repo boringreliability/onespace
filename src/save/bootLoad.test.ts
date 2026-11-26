@@ -924,9 +924,10 @@ function newerText(): string {
 }
 
 type Parser = { safeParse(x: unknown): { success: boolean } };
-function v2Valid(s: unknown): boolean {
-  const p = (schemaModule as unknown as Record<string, unknown>).SaveV2Schema as Parser | undefined;
-  expect(typeof p?.safeParse, 'schema.ts exports SaveV2Schema').toBe('function');
+/** Valid in the current format (format 3). */
+function v3Valid(s: unknown): boolean {
+  const p = (schemaModule as unknown as Record<string, unknown>).SaveV3Schema as Parser | undefined;
+  expect(typeof p?.safeParse, 'schema.ts exports SaveV3Schema').toBe('function');
   return p!.safeParse(s).success;
 }
 
@@ -987,8 +988,8 @@ describe('loadForBoot — a save from a newer version (plan 6 task 1)', () => {
   });
 });
 
-describe('loadForBoot — a stored format 1 save is continued as format 2 (plan 6 task 1)', () => {
-  it('Given the raw golden format 1 save in IndexedDB, When the game boots, Then it continues as format 2 with beamResource "ice" and the same ship and world', async () => {
+describe('loadForBoot — a stored format 1 save is continued as format 3 (plan 6 task 1)', () => {
+  it('Given the raw golden format 1 save in IndexedDB, When the game boots, Then it continues as format 3 with beamResource "ice" and the same ship and world', async () => {
     const raw = structuredClone(golden);
     expect(raw.format).toBe(1);
     const r = await loadForBoot(await storeWith(raw), wal);
@@ -999,19 +1000,19 @@ describe('loadForBoot — a stored format 1 save is continued as format 2 (plan 
     expect(s.ship.cargo).toEqual(golden.ship.cargo);
     expect(s.ship.propellant).toEqual(golden.ship.propellant);
     expect(s.world).toEqual(golden.world);
-    expect(v2Valid(s)).toBe(true);
+    expect(v3Valid(s)).toBe(true);
   });
 });
 
 describe('loadForBoot — a WAL jettison and the beacon note (plan 6 task 1)', () => {
-  it('Given a jettison of 250 kg ice paid after the last save (tab closed at once), When the game boots, Then the hold is 250 kg lighter in ice, once, and the merged save is a valid format 2 save', async () => {
+  it('Given a jettison of 250 kg ice paid after the last save (tab closed at once), When the game boots, Then the hold is 250 kg lighter in ice, once, and the merged save is a valid format 3 save', async () => {
     append([jettisonEntry(13, 'ice', 250, 250)]);
     const r = await loadForBoot(await storeWith(save(7)), wal);
     const s = r.save!;
     expect(s.ship.cargo).toEqual({ ...G.ship.cargo, ice: G.ship.cargo.ice - 250 });
     expect(s.actions.map((e) => e.seq)).toEqual([...G.actions.map((e) => e.seq), 13]);
     expect(beaconNotes(s)).toHaveLength(0);
-    expect(v2Valid(s)).toBe(true);
+    expect(v3Valid(s)).toBe(true);
   });
 
   it('Given that merged save is saved (revision 8) before the WAL is cleared, When the game boots again, Then the jettison is not applied a second time', async () => {
