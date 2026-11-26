@@ -231,15 +231,16 @@ export class Belt implements GameModule {
   /**
    * The rock to target on arriving at field `fieldId` (owner's usable-belt
    * ruling): the one nearest `world` by surface distance with at least
-   * `iceKg` ice left, else the nearest rock; null for an unknown or empty field.
+   * `minKg` of `prefer` left (plan 1, Task 9: what the beam is set to), else
+   * the nearest rock; null for an unknown or empty field.
    */
-  firstRockTarget(fieldId: string, world: Vec3Like, iceKg = 1_000): string | null {
+  firstRockTarget(fieldId: string, world: Vec3Like, minKg = 1_000, prefer: Resource = 'ice'): string | null {
     const f = this.fieldById(fieldId);
     if (!f) return null;
     const c = this.centre;
     orbitalPosition(f.orbit, this.world.orbitSeconds, c);
-    let icy: string | null = null;
-    let icyD = Number.POSITIVE_INFINITY;
+    let rich: string | null = null;
+    let richD = Number.POSITIVE_INFINITY;
     let any: string | null = null;
     let anyD = Number.POSITIVE_INFINITY;
     for (let i = 0; i < f.asteroids.length; i++) {
@@ -252,12 +253,12 @@ export class Belt implements GameModule {
         anyD = d;
         any = a.id;
       }
-      if (d < icyD && Math.max(0, a.composition.ice - this.worldState.depleted(a.id).ice) >= iceKg) {
-        icyD = d;
-        icy = a.id;
+      if (d < richD && Math.max(0, a.composition[prefer] - this.worldState.depleted(a.id)[prefer]) >= minKg) {
+        richD = d;
+        rich = a.id;
       }
     }
-    return icy ?? any;
+    return rich ?? any;
   }
 
   /** The generated spec of an asteroid, or null (also null for a destroyed rock: it no longer exists). */

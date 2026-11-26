@@ -491,7 +491,9 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   });
   const belt = new Belt({ universe, worldState });
   await engine.add(belt);
-  const cruise = new Cruise({ universe, belt });
+  // [v5] plan 1 task 9: the first rock at a field follows the beam; Mining is
+  // built below, so read late (only at an arrival).
+  const cruise: Cruise = new Cruise({ universe, belt, beam: () => mining.beamResource });
   await engine.add(cruise);
   // [v2-p4] L: auto-land / auto-orbit. After Pilot (it overwrites the command
   // Pilot copied from the stick) and after Cruise (which also reads L).
