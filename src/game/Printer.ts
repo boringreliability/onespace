@@ -79,6 +79,8 @@ export class Printer implements GameModule {
   private readonly onPaid: (() => void) | undefined;
   /** Index = slot. A slot past `stats.printers` keeps its build (never lost) but takes no new one. */
   private builds: Array<Build | null> = [];
+  /** [v5] Task 8 review M3: the last `slots()` answer, handed out again while it still says the same. */
+  private lastSlots: readonly PrinterView[] = Object.freeze([]);
 
   constructor(opts: { universe: PrinterWorld; onPaid?: () => void }) {
     this.universe = opts.universe;
@@ -133,9 +135,15 @@ export class Printer implements GameModule {
     }
   }
 
+  /**
+   * One view per printer the ship has. The same frozen array as last time
+   * while every slot still reads the same (recipe, progress, waiting), so a
+   * frame with nothing building allocates nothing.
+   */
   slots(): readonly PrinterView[] {
     const n = this.universe.ship.stats.printers;
     const now = this.universe.playSeconds;
+    if (this.sameSlots(n, now)) return this.lastSlots;
     const out: PrinterView[] = [];
     for (let i = 0; i < n; i++) {
       const b = this.builds[i] ?? null;
@@ -148,7 +156,24 @@ export class Printer implements GameModule {
         }),
       );
     }
-    return Object.freeze(out);
+    this.lastSlots = Object.freeze(out);
+    return this.lastSlots;
+  }
+
+  /** Does `lastSlots` still say what `slots()` would for `n` printers at `now`? Allocation-free. */
+  private sameSlots(n: number, now: number): boolean {
+    const last = this.lastSlots;
+    if (last.length !== n) return false;
+    for (let i = 0; i < n; i++) {
+      const b = this.builds[i] ?? null;
+      const v = last[i]!;
+      if (b === null) {
+        if (v.recipe !== null) return false;
+      } else if (v.recipe !== b.recipe || v.waiting !== b.waiting || v.progress !== progressOf(b, now)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** The builds in slot order, as a save keeps them. A fresh copy. */

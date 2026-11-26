@@ -61,6 +61,13 @@ export class MapMode implements GameModule {
 
   /** Systems currently charted, keyed by id — the source for both halves. */
   private charted: StarSystemStub[] = [];
+  /**
+   * [v5] Task 6 review M3: the nearest charted systems, kept per (chart,
+   * system) — the chart is a new array whenever it is resampled, and the gate
+   * asks about twice a frame. `nearest()` reads it as possibly unset: a test may
+   * build the module without its initialisers.
+   */
+  private nearestMemo: { charted: readonly StarSystemStub[]; systemId: string; ids: readonly string[] } | null = null;
 
   private readonly viewState = new MutableViewState();
   private readonly sunDir = new Vector3(0, 1, 0);
@@ -274,8 +281,17 @@ export class MapMode implements GameModule {
       rangeLy: stats.jumpRangeLy,
       distanceLy: sel.distanceLy,
       systemId: sel.id,
-      nearest: nearestSystemIds(this.charted, here.position, here.id),
+      nearest: this.nearest(here),
     });
+  }
+
+  /** The ids `nearestSystemIds` gives for the chart and the system now, computed once per pair. */
+  private nearest(here: { readonly id: string; readonly position: readonly [number, number, number] }): readonly string[] {
+    const m = this.nearestMemo;
+    if (m && m.charted === this.charted && m.systemId === here.id) return m.ids;
+    const ids = nearestSystemIds(this.charted, here.position, here.id);
+    this.nearestMemo = { charted: this.charted, systemId: here.id, ids };
+    return ids;
   }
 
   /**
