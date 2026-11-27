@@ -22,6 +22,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PRINT_IDS, type PrintId } from '@/ship/recipes';
+import { JUMP_DRIVE_RANGE_LY } from '@/ship/shipStats';
 import { loadForBoot, mergeCritical, SAVE_NEWER_TEXT } from './bootLoad';
 import v2golden from './fixtures/v2-golden.json';
 import { memoryStore } from './memoryStore';
@@ -209,6 +210,58 @@ describe('mergeCritical / loadForBoot — a build in the WAL (Review Focus 2)', 
     mergeCritical(s, entries);
     expect(s).toEqual(s0);
     expect(entries).toEqual(e0);
+  });
+});
+
+// -----------------------------------------------------------------------------
+// v5 sub-plan 1, final review fix round (phase A) — M2: the live path writes the
+// logbook note `drive:built` on `build:finished` of the JUMP DRIVE (registry.ts:
+// key 'drive:built', kind 'note', the system's name, title 'JUMP DRIVE BUILT',
+// body `built in <system> · range <round(jumpRangeLy)> ly`). A finish that
+// comes back only through the WAL (onPaid copied it before the tab died) must
+// recreate it in mergeCritical, as the beacon's note is — once, never a second.
+// Assumption: on the merged save the note names `player.system.name` and the
+// merged ship's range (a stranded ship's built drive: JUMP_DRIVE_RANGE_LY).
+// -----------------------------------------------------------------------------
+
+describe('mergeCritical — a JUMP DRIVE finished in the WAL gets its logbook note (final review M2)', () => {
+  /** A stranded ship (no inherited drive) with the JUMP DRIVE's parts in the hold. */
+  function stranded(): Save3 {
+    const s = s3({ parts: { frame: 6, coil: 4, circuit: 4 } });
+    s.ship.inheritedDrive = false;
+    return s;
+  }
+  const notes = (s: Save, key: string) => s.log.entries.filter((e) => e.key === key);
+  const NOTE_BODY = (system: string): string[] => [`built in ${system} · range ${Math.round(JUMP_DRIVE_RANGE_LY)} ly`];
+
+  it('Given a stranded ship and a JUMP DRIVE start + finish only in the WAL, When the game boots, Then the drive is installed and the logbook holds one drive:built note as the live path writes it', async () => {
+    const s = stranded();
+    expect(notes(asSave(s), 'drive:built'), 'precondition: no note yet').toHaveLength(0);
+    wal.appendCritical(start(16, 'jump-drive'), s.saveId);
+    wal.appendCritical(finish(17, 'jump-drive'), s.saveId);
+    const r = await loadForBoot(await storeWith(s), wal);
+    expect(ship3(r.save).installed['jump-drive']).toBe(1);
+    const got = notes(r.save!, 'drive:built');
+    expect(got).toHaveLength(1);
+    const system = r.save!.player.system.name;
+    expect(got[0]).toMatchObject({ key: 'drive:built', kind: 'note', system, title: 'JUMP DRIVE BUILT', body: NOTE_BODY(system) });
+    expectValidV3(r.save);
+  });
+
+  it('Given a save that already holds a drive:built note, When a WAL JUMP DRIVE finish is merged, Then there is still exactly one drive:built note', () => {
+    const s = stranded();
+    s.ship.parts = { frame: 0, circuit: 0, coil: 0 };
+    s.ship.builds = [{ recipe: 'jump-drive', remainingS: 30 }];
+    const system = s.player.system.name;
+    s.log.entries.push({ key: 'drive:built', kind: 'note', at: s.log.time, system, title: 'JUMP DRIVE BUILT', body: NOTE_BODY(system), visits: 1 } as Save['log']['entries'][number]);
+    const out = mergeCritical(asSave(s), [finish(17, 'jump-drive')]);
+    expect(ship3(out).installed['jump-drive'], 'precondition: the finish was applied').toBe(1);
+    expect(notes(out, 'drive:built')).toHaveLength(1);
+  });
+
+  it('Given a FRAME start + finish in the WAL, When merged, Then no drive:built note is written — lock', () => {
+    const out = mergeCritical(asSave(s3()), [start(16, 'frame'), finish(17, 'frame')]);
+    expect(notes(out, 'drive:built')).toHaveLength(0);
   });
 });
 

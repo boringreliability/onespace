@@ -184,3 +184,71 @@ describe("A CARGO BAY resizes Universe's hold on the same settle()", () => {
     expect(r.u.cargo.capacityKg).toBe(12_000);
   });
 });
+
+// -----------------------------------------------------------------------------
+// v5 sub-plan 1, final review fix round (phase A) — M4: Review Focus 4 in ONE
+// run: ×100 across a JUMP DRIVE build, a system change AND a save. The game
+// is saved mid-build (buildSave → JSON → migrate) and the save applied to a
+// NEW game (a fresh Universe and Printer), which plays on. Lock: the drive is
+// done exactly once, in the step where the play time reaches 600 s (as the
+// Review Focus 4 test above, frame 180). The save modules are imported at run
+// time, so the lines above keep their numbers.
+// -----------------------------------------------------------------------------
+
+describe('Review Focus 4 in one run — ×100 across a build, a system change and a save (final review M4)', () => {
+  it('Given a JUMP DRIVE started at simRate 100, When 200 frames of 1/30 s run with enterSystem after frame 60 and the game saved after frame 120 and loaded into a new game that plays on, Then the drive is done exactly once, in frame 180, and installed in the new game — lock', async () => {
+    const [{ buildSave, applySave }, { migrate }, { ActionJournal }, { ShipLog }, { WorldState }, { Emergency }] = await Promise.all([
+      import('@/save/capture'),
+      import('@/save/migrate'),
+      import('@/save/actionJournal'),
+      import('./Log'),
+      import('./worldState'),
+      import('./Emergency'),
+    ]);
+    type World = Parameters<typeof buildSave>[0];
+    const worldOf = (g: ReturnType<typeof rig>): World => {
+      const shipLog = new ShipLog();
+      shipLog.init();
+      const journal = new ActionJournal({ wallMs: () => Date.now(), orbitSeconds: () => g.u.orbitSeconds });
+      offs.push(() => {
+        shipLog.dispose();
+        journal.dispose();
+      });
+      const worldState = new WorldState({ orbitSeconds: () => g.u.orbitSeconds, wallMs: () => Date.now() });
+      const emergency = new Emergency({ universe: g.u, recovery: { active: false }, warp: { phase: 'idle' }, log: shipLog });
+      return { universe: g.u, worldState, shipLog, emergency, journal, printer: g.printer as unknown as World['printer'] };
+    };
+
+    const a = rig();
+    a.u.cargo.restore({}, { frame: 6, coil: 4, circuit: 4 });
+    expect(a.printer.start('jump-drive')).toBeNull();
+    a.u.simRate = 100 as typeof a.u.simRate;
+    const t0 = a.u.playSeconds;
+    let g = a;
+    let doneAt = -1;
+    const seen: Array<{ recipe: PrintId }> = [];
+    offs.push(anyBus.on('build:finished', (p) => seen.push(p as { recipe: PrintId })));
+    for (let i = 1; i <= 200; i++) {
+      g.frame(1 / 30);
+      if (i === 60) g.u.enterSystem(g.u.system!, g.ctx);
+      if (i === 120) {
+        const saved = buildSave(worldOf(a), null);
+        const m = migrate(JSON.parse(JSON.stringify(saved)));
+        if (!m.ok) throw new Error(`migrate refused the save: ${m.reason}`);
+        a.printer.dispose?.();
+        const b = rig();
+        expect(applySave(worldOf(b), m.save)).toBe(true);
+        b.u.simRate = 100 as typeof b.u.simRate;
+        expect(b.u.playSeconds - t0, 'the play clock went through the save').toBeCloseTo(120 * (100 / 30), 6);
+        expect(b.printer.slots().filter((s) => s.recipe === 'jump-drive'), 'the build went through the save').toHaveLength(1);
+        g = b;
+      }
+      if (doneAt < 0 && seen.length > 0) doneAt = i;
+    }
+    expect(doneAt).toBe(180);
+    expect(seen).toEqual([{ recipe: 'jump-drive' }]);
+    expect(g).not.toBe(a);
+    expect(g.u.ship.installed['jump-drive']).toBe(1);
+    expect(g.u.ship.stats.hasJumpDrive).toBe(true);
+  });
+});

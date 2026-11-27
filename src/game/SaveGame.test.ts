@@ -2292,3 +2292,106 @@ describe('plan 1 task 9 — a gapped autosave whose save cannot be built', () =>
     expect(s.actions.filter(isMined)).toHaveLength(1);
   });
 });
+
+// =============================================================================
+// v5 sub-plan 1, final review fix round (phase A) — I1: a save that cannot be
+// built, thrown AFTER the journal drain (capture.ts). The Task 9 tests above
+// throw in `cruise.flushLeg`, ahead of the drain; here the world's printer
+// seam throws (`printer.snapshot`, read after the drain). Pinned: once the
+// cause is gone, the save that follows holds every entry noted before the
+// failure, and a WAL entry is not cleared before a durable save holds it
+// (wal.ts tagCovered tags by the highest seq a save holds).
+// `shipDigest` is reached at run time, so the lines above keep their numbers.
+// =============================================================================
+
+describe('final review I1 — an autosave that throws after the journal drain loses nothing', () => {
+  /** Run `fn` with the runner's unhandled-rejection listeners set aside (as the Task 9 block). */
+  async function quietly(fn: () => void | Promise<void>): Promise<void> {
+    const saved = process.listeners('unhandledRejection');
+    process.removeAllListeners('unhandledRejection');
+    const on = (): void => undefined;
+    process.on('unhandledRejection', on);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await fn();
+      await flush();
+    } finally {
+      err.mockRestore();
+      process.off('unhandledRejection', on);
+      for (const l of saved) process.on('unhandledRejection', l as (...a: unknown[]) => void);
+    }
+  }
+
+  /** The world's printer seam, throwing while `broken.on` (snapshot is read after the drain). */
+  function lateBreak(g: Live, inner?: { snapshot(): unknown[]; restore(b: readonly unknown[]): void }) {
+    const broken = { on: false };
+    (g.w as unknown as Record<string, unknown>).printer = {
+      snapshot: () => {
+        if (broken.on) throw new Error('printer.snapshot failed (test)');
+        return inner ? inner.snapshot() : [];
+      },
+      restore: (b: readonly unknown[]) => inner?.restore(b),
+    };
+    return broken;
+  }
+
+  type Tagged = { e: ActionEntry; by: number | null; saveId: string | null };
+  const walTagged = (): Tagged[] => createWal(storage as unknown as Storage).readTagged().critical as Tagged[];
+
+  it('Given an autosave on a mine of 2 000 kg ice that throws after the drain, When the cause is gone and the game plays on for 5 s, Then the save that follows holds the mine (the cargo mine and the mined entry)', async () => {
+    const r = rig();
+    const broken = lateBreak(r.g);
+    broken.on = true;
+    await quietly(() => {
+      mine(r.g, ASTEROID(), 'ice', 2_000);
+      r.tick();
+    });
+    expect(r.s.saved, 'precondition: the autosave failed').toHaveLength(0);
+    broken.on = false;
+    await quietly(() => r.play(5, 0.5));
+    expect(r.s.saved).toHaveLength(1);
+    const s = r.s.saved[0]!;
+    expect(s.ship.cargo.ice).toBe(2_000);
+    expect(s.actions.filter(isCargoMine)).toHaveLength(1);
+    expect(s.actions.filter(isMined)).toHaveLength(1);
+  });
+
+  it('Given a FRAME started (onPaid → WAL seq N) and the build autosave throwing after the drain, When the cause is gone and a save succeeds, Then its actions hold seq N, shipDigest(save).buildSpentKg.metal is 400, and the WAL entry N was not cleared before a stored save held it', async () => {
+    const { shipDigest } = await import('@/save/conflict');
+    const { r, printer } = await printerRig({ onPaid: true });
+    const broken = lateBreak(r.g, printer as unknown as { snapshot(): unknown[]; restore(b: readonly unknown[]): void });
+    mine(r.g, ASTEROID(), 'metal', 400);
+    r.tick();
+    await flush();
+    expect(r.s.saved, 'precondition: the mine is saved').toHaveLength(1);
+    r.play(10);
+    await flush();
+    expect(r.s.saved).toHaveLength(1);
+
+    broken.on = true;
+    expect(printer.start('frame')).toBeNull();
+    const starts = walTagged().filter((t) => isBuildEntry(t.e, 'build-start'));
+    expect(starts, 'precondition: onPaid wrote the build-start to the WAL').toHaveLength(1);
+    const n = starts[0]!.e.seq;
+    await quietly(() => r.tick());
+    expect(r.s.saved, 'precondition: the build autosave failed').toHaveLength(1);
+    expect(walTagged().filter((t) => t.e.seq === n), 'after the failure the WAL still holds N, untagged').toEqual([
+      expect.objectContaining({ by: null }),
+    ]);
+
+    broken.on = false;
+    await quietly(() => r.play(5, 0.5));
+    expect(r.s.saved).toHaveLength(2);
+    const s = r.s.saved[1]!;
+    expect(s.actions.filter((e) => e.seq === n)).toHaveLength(1);
+    expect(shipDigest(s as Parameters<typeof shipDigest>[0]).buildSpentKg.metal).toBe(400);
+    expect(ship3(s).builds).toEqual([{ recipe: 'frame', remainingS: 60 }]);
+    // Whatever the WAL now holds of N, a stored save holds it: the boot's log has it once.
+    const inWal = walTagged().some((t) => t.e.seq === n);
+    expect(inWal || r.s.saved.some((x) => x.actions.some((e) => e.seq === n))).toBe(true);
+    const boot = await loadForBoot(r.s.store, createWal(storage as unknown as Storage));
+    expect(boot.save).not.toBeNull();
+    expect(boot.save!.actions.filter((e) => e.seq === n)).toHaveLength(1);
+    expect(shipDigest(boot.save!).buildSpentKg.metal).toBe(400);
+  });
+});

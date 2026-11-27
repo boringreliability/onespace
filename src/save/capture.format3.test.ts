@@ -31,8 +31,9 @@ import { Emergency } from '@/game/Emergency';
 import { ShipLog } from '@/game/Log';
 import { Printer, type SavedBuild } from '@/game/Printer';
 import { Universe } from '@/game/Universe';
-import { nodeCtx } from '@/game/testing/beltFixture';
+import { fyssField, nodeCtx } from '@/game/testing/beltFixture';
 import { WorldState, type MinedEntry } from '@/game/worldState';
+import { applyCargoAction } from '@/ship/cargo';
 import { PRINT_IDS, recipe, type PrintId } from '@/ship/recipes';
 import { shipStats } from '@/ship/shipStats';
 import { ActionJournal } from './actionJournal';
@@ -428,5 +429,70 @@ describe('buildSave — whatever the seams hand it, the save is valid (whitelist
   it('Given no printer seam and no previous save, When buildSave, Then the save has no builds', () => {
     const g = live();
     expect(ship3(buildSave(g.bare, null)).builds).toEqual([]);
+  });
+});
+
+// =============================================================================
+// v5 sub-plan 1, final review fix round (phase A) — I1: `buildSave` drained the
+// journal (capture.ts) BEFORE the rest of the save was built. A throw after the
+// drain (the log's exportState, the printer's snapshot) lost the drained
+// entries for good: the next save's `actions` lacked them (R8, D58's
+// buildSpentKg). Pinned: the journal is only emptied once the save exists.
+// The throw is made through the world's seams (a wrapper object), never in the
+// real ShipLog, whose own sink calls exportState.
+// =============================================================================
+
+describe('I1 (final review) — buildSave empties the journal only once the save exists', () => {
+  type Where = 'shipLog.exportState' | 'printer.snapshot';
+
+  /** A live game whose journal holds a mine of 400 kg metal and a FRAME build-start; its world throws once at `where`. */
+  function throwingOnce(where: Where) {
+    const g = live();
+    const asteroidId = fyssField(0).asteroids[0]!.id;
+    const m = applyCargoAction(g.u.cargo, g.u.flight.propellant, { kind: 'mine', asteroidId, resource: 'metal', kg: 400 });
+    expect(m.ok).toBe(true);
+    expect(g.printer.start('frame')).toBeNull();
+    const pending = g.journal.peek();
+    expect(pending.some((e) => e.source === 'cargo'), 'precondition: the mine is in the journal').toBe(true);
+    expect(
+      pending.some((e) => (e.source as string) === 'build' && (e.payload as { action?: { kind?: string } }).action?.kind === 'build-start'),
+      'precondition: the build-start is in the journal',
+    ).toBe(true);
+    const armed = { on: true };
+    const fail = (): never => {
+      armed.on = false;
+      throw new Error(`${where} failed (test)`);
+    };
+    const realLog = g.w.shipLog;
+    const shipLog = where === 'shipLog.exportState'
+      ? ({ exportState: () => (armed.on ? fail() : realLog.exportState()) } as unknown as SaveWorld['shipLog'])
+      : realLog;
+    const printer: PrinterSeam = {
+      snapshot: () => (where === 'printer.snapshot' && armed.on ? fail() : g.printer.snapshot()),
+      restore: (b) => g.printer.restore(b),
+    };
+    const w = withPrinter(Object.assign({}, g.bare, { shipLog }) as SaveWorld, printer);
+    return { g, w, seqs: pending.map((e) => e.seq) };
+  }
+
+  const WHERE: Where[] = ['shipLog.exportState', 'printer.snapshot'];
+
+  it.each(WHERE)('Given a journal with a mine and a FRAME build-start and a world whose %s throws once, When buildSave throws, Then journal.size is unchanged and peek() gives the same seqs', (where) => {
+    const { g, w, seqs } = throwingOnce(where);
+    const size = g.journal.size;
+    expect(() => buildSave(w, null)).toThrow(/failed \(test\)/);
+    expect(g.journal.size).toBe(size);
+    expect(g.journal.peek().map((e) => e.seq)).toEqual(seqs);
+  });
+
+  it.each(WHERE)('Given buildSave threw once at %s after the books were settled, When buildSave then succeeds, Then each of those seqs is in its actions exactly once and the journal is empty', (where) => {
+    const { g, w, seqs } = throwingOnce(where);
+    expect(() => buildSave(w, null)).toThrow(/failed \(test\)/);
+    const s = buildSave(w, null);
+    const saved = s.actions.map((e) => e.seq);
+    for (const seq of seqs) expect(saved.filter((x) => x === seq), `seq ${seq}`).toHaveLength(1);
+    expect(new Set(saved).size).toBe(saved.length);
+    expect(g.journal.size).toBe(0);
+    expectValidV3(s);
   });
 });

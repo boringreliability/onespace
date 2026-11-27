@@ -302,3 +302,47 @@ describe('jumpGate on the real chart around Fyss', () => {
     }
   });
 });
+
+// -----------------------------------------------------------------------------
+// v5 sub-plan 1, final review fix round (phase A) — M3: the inherited drive's
+// 140 ly is exactly the chart's radius (MapMode CHART_RADIUS_LY). The chart
+// keeps a system when dx²+dy²+dz² ≤ 140² (sampleSystemsNear); the gate judges
+// `jumpDistanceLy` (Math.hypot). For the pair below the two disagree in the
+// last bit: d² ≤ 140² but hypot = 140.00000000000003, so a v4 ship — which
+// never had a limit (RF1) — would read OUT OF RANGE — 140 LY for a charted
+// system. Pinned (the review's "a small margin"): a distance over the range
+// by float dust is in reach; a distance clearly over it is still refused.
+// The pair was found by a search; the test checks its own premise.
+// -----------------------------------------------------------------------------
+
+describe('jumpGate — a system on the chart edge is not refused by float rounding (final review M3)', () => {
+  const FROM: Vec3T = [347.5952273292693, 126.92113855245002, -88.59674457036728];
+  const TO: Vec3T = [288.45487217001437, 248.9376064281551, -123.44498640226203];
+
+  it('Given a system the chart keeps at the edge (d² ≤ 140² as sampleSystemsNear measures, jumpDistanceLy just over 140) and an inherited drive, When the gate is asked with the shared distance, Then it is ok', () => {
+    const jumpDistanceLy = (mod as { jumpDistanceLy?: (a: Vec3T, b: Vec3T) => number }).jumpDistanceLy;
+    if (!jumpDistanceLy) throw new Error('src/game/jumpGate.ts does not export jumpDistanceLy');
+    const [dx, dy, dz] = [TO[0] - FROM[0], TO[1] - FROM[1], TO[2] - FROM[2]];
+    expect(dx * dx + dy * dy + dz * dz, 'premise: the chart keeps it').toBeLessThanOrEqual(INHERITED_JUMP_RANGE_LY * INHERITED_JUMP_RANGE_LY);
+    const d = jumpDistanceLy(FROM, TO);
+    expect(d, 'premise: the shared distance is over 140 by float dust').toBeGreaterThan(INHERITED_JUMP_RANGE_LY);
+    expect(gate({ rangeLy: INHERITED_JUMP_RANGE_LY, distanceLy: d })).toEqual({ ok: true });
+  });
+
+  it('Given an inherited drive (140 ly), When a system 140 + 1e-9 ly away is asked, Then it is ok (the review’s case)', () => {
+    expect(gate({ rangeLy: INHERITED_JUMP_RANGE_LY, distanceLy: INHERITED_JUMP_RANGE_LY + 1e-9 })).toEqual({ ok: true });
+  });
+
+  it('Given an inherited drive (140 ly), When a system 140.001 ly away is asked, Then it is still out-of-range — the margin is float dust only (lock)', () => {
+    expect(gate({ rangeLy: INHERITED_JUMP_RANGE_LY, distanceLy: INHERITED_JUMP_RANGE_LY + 1e-3 })).toEqual({
+      ok: false,
+      reason: 'out-of-range',
+      text: 'OUT OF RANGE — 140 LY',
+    });
+  });
+
+  it('Given a built drive (JUMP_DRIVE_RANGE_LY), When a system 1e-9 ly beyond its range is asked, Then it is ok, and 0.001 ly beyond is refused (the same margin for every drive)', () => {
+    expect(gate({ rangeLy: JUMP_DRIVE_RANGE_LY, distanceLy: JUMP_DRIVE_RANGE_LY + 1e-9 })).toEqual({ ok: true });
+    expect(gate({ rangeLy: JUMP_DRIVE_RANGE_LY, distanceLy: JUMP_DRIVE_RANGE_LY + 1e-3 }).ok).toBe(false);
+  });
+});
