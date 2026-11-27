@@ -219,7 +219,7 @@ delplan, der tilføjer tilstand, løfter det igen: delplan 2 (scannet, bjærget,
 (opdaget), delplan 4 (placeret udstyr, fortløbende tid). Hvert løft følger R4 og opskriften fra 1 → 2.
 **[Claude]** Hvad dronen ved og har fundet, gemmes pr. spiller; hvad der fysisk er fjernet fra verden
 (bjærgede dele), gemmes som verdens-tilstand ved siden af minede sten, så det senere kan deles. Før format 3 afgøres, hvad et ældre build gør ved et nyere WAL-snapshot
-(parkeret i D54).
+(parkeret i D54). *Afgjort i delplan 1: [DECISIONS.md](DECISIONS.md) D57.*
 
 ## 6. Delplaner
 
@@ -246,6 +246,8 @@ tre første og lader den fjerde stå, med begrundelse. Dertil skal
 D54's åbne punkt om et nyere WAL-snapshot i et ældre build afgøres, før format 3 skrives.
 
 Hver delplan får sit eget design (`DESIGN-n-….md`) og sin egen plan, som i v4, og udføres med GS-TDD.
+Status pr. delplan: [PLAN.md](PLAN.md) (delplan 1 ✅; noter om det, planen afgjorde, i
+[DESIGN-1-stranded.md](DESIGN-1-stranded.md) §9).
 
 ## 7. Overladt til bygherren
 

@@ -283,3 +283,43 @@ lægges frem for ejeren pr. opgave, før noget ændres:
 Alle tal i §5.4 og drevets rækkevidde; navne på moduler og felter; hvordan dele ligger i lasten
 teknisk; hvordan listen ruller; om en afspillet journal eller et gemt øjebliksbillede er kilden til
 skibstilstanden; opdelingen i opgaver.
+
+## 9. Noter: afgjort af planen
+
+Afgjort i [plan-1-stranded.md](plan-1-stranded.md) og ført ud i koden; beslutningerne står i
+[DECISIONS.md](DECISIONS.md) D55–D59.
+
+1. **§5.6's skitse modsiger §5.5:** FRAME står dér som `▸ READY`, mens printeren er optaget. Reglen
+   spørger loft → pris → plads → printer (D59), så FRAME-rækken i skitsens situation viser
+   `PRINTER BUSY`.
+2. **`HOLD FULL` ved start kan ikke opstå** med §5.4's tal (en del vejer det, den kostede); i praksis
+   er det kun ventestatus for en færdig del.
+3. **`OUT OF RANGE — n LY`:** `n` er drevets rækkevidde (§5.6).
+4. **Tekster, specen ikke gav:** `JETTISONED · 1 FRAME`, `PRINTER 1  IDLE`, logbogsposten
+   `JUMP DRIVE BUILT`, pausearkets `RESOURCES — HOLD, BEAM, BUILD, JETTISON`, `UNKNOWN RECIPE` (D59).
+5. **Tingens sidste tilladte eksemplar i en printer** vises som `PRINTER BUSY`, ikke `BUILT`.
+6. **Et byg i printeren er ikke last:** nødsignal og kannibalisering tager delene i lasten, ikke
+   bygget og ikke en del, der venter i printeren.
+7. **Konflikt:** dele, den fravalgte enhed mistede, overføres ikke som tab; kun de fire råstoffer,
+   som i v4, minus det, der blev betalt til byg (D58).
+8. **Nyere WAL-snapshot:** det ældre build får intet WAL-snapshot i den session (`writeSnapshot`
+   svarer `false`); lageret gemmer som normalt (D57).
+9. **HUD'ens CARGO-total** tæller delene med, men viser kun de fire råstoflinjer.
+
+Desuden, fra udførelsen: skærmen åbner altid i HOLD-kolonnen (et byg er et bevidst valg); startsystemet
+og dets udvidede søgning er målt og beskrevet i D56; kendte følger af WAL-reglen og den kendte
+`journal.drain()`-fejl står i D57.
+
+**Rettelser til kodehenvisningerne i §3 og §6** (som de stod, da planen blev skrevet):
+
+- `resourcesState.ts`: `USES` `:69`, `RESOURCES_FOOTER` `:78`, `ResourcesView` `:82`, `resourcesKey`
+  `:171`. `Resources.ts`: `RESOURCES_COLUMNS` `:49`, de to faste brugsrækker `:387`, `build()`
+  `:332-405`, `render()` `:302-330`.
+- Nødsignalet er ikke en pris, men et fyld på 5 % af den aktuelle kapacitet (`emergency.ts`); i v5
+  regnet af referencen minus tabet, bit for bit det samme for en 20 000 kg-tank (D56).
+- `conflictScreen.ts` kunne først læse savets `installed` fra Task 5.
+- Nye `CargoAction`-slags ville have brudt `schemaDrift.test.ts`' typevagt og `actionJournal.ts`;
+  derfor er byg en egen union og en egen journalkilde (D57).
+- §6's punkter om `actionRows.test.ts` og "et nyt skib kan hoppe" var tomme: 3-tuplen består, og
+  ingen vitest-test byggede et nyt spil og hoppede. Uden for §6, men ændret med godkendelse:
+  `src/ui/hudBlocks.test.ts:62,67` (Task 9) og `src/ui/pauseState.test.ts:603` (Task 10).

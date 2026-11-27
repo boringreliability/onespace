@@ -62,7 +62,7 @@ once you have used it a couple of times.
 | `G` | cruise drive (in-system) |
 | `T` | scan |
 | `M` | local chart; wheel out for the galaxy chart |
-| `J` | jump to the system selected on the galaxy chart |
+| `J` | jump to the system selected on the galaxy chart (needs a jump drive: without one, `NO JUMP DRIVE`) |
 | `C` | codex (the ship's log) |
 | `V` | camera: chase → cockpit → orbit → cinematic |
 | `F2` | screenshot (saved as a PNG) |
@@ -73,7 +73,7 @@ once you have used it a couple of times.
 | `U` | refine the ice in the hold into propellant |
 | `N` | repair the tank (600 kg metal and 400 kg silicate restore 4 % of its capacity) |
 | `H`, then `1` / `2` / `3` | emergency exit, offered only with an empty tank: `1` cannibalizes the tank, `2` fires the beacon (the hold is jettisoned), `3` burns the cargo (from 1 000 kg) |
-| `I` | resources screen: the hold, the beam's choice and what the cargo can become (refine, repair). Time stands still while it is open; not in cruise, a jump or the beacon's recovery |
+| `I` | resources screen: the hold and its parts, the beam's choice, and BUILD — what the cargo can become. Time stands still while it is open; not in cruise, a jump or the beacon's recovery |
 
 Mining takes one resource per extraction, 150 kg a second, into an 8 000 kg
 hold, and stops by itself when the hold is full or the resource runs out. The
@@ -85,14 +85,33 @@ On the resources screen:
 
 | | |
 |---|---|
-| `↑` / `↓` | select a resource |
-| `Enter` | the beam takes the selected resource (the HUD's MINE row shows it, e.g. `▸ READY · METAL`). The numpad's Enter does the same |
-| `O` | jettison 250 kg of it (or what is left) |
+| `←` / `→` | switch between the left column (HOLD and PARTS) and BUILD |
+| `↑` / `↓` | select a row in the column |
+| `Enter` | on a resource: the beam takes it (the HUD's MINE row shows it, e.g. `▸ READY · METAL`); on a BUILD row: start the build. The numpad's Enter does the same |
+| `O` | jettison 250 kg of the resource (or what is left), or one part |
 | `Shift+O` | jettison all of it |
 | `I` / `Esc` | close |
 
-Jettisoned cargo is gone, and the rock gets nothing back: the log says
-`JETTISONED · 250 KG ICE`, and the jettison is kept in the save.
+The screen always opens in the left column. Jettisoned cargo is gone, and the
+rock gets nothing back: the log says `JETTISONED · 250 KG ICE` (or
+`JETTISONED · 1 FRAME`), and the jettison is kept in the save.
+
+### Stranded: the printer and the jump drive
+
+A new drone wakes without a jump drive: `J` (and `Enter` on the chart) says
+`NO JUMP DRIVE` until one is printed. Saves from before v5 keep the drive they
+had (it reaches the whole chart).
+
+The ship carries a printer. BUILD lists what it can make from the hold: parts
+(FRAME, CIRCUIT, COIL) from raw resources, and things (CARGO BAY, TANK SECTION,
+BEAM EMITTER, an extra PRINTER, JUMP DRIVE) from parts. The price is taken when
+the build starts, a build cannot be cancelled, and it works on in the
+background while you fly, mine, cruise and jump (time compression speeds it
+up). A finished part lands in the hold under PARTS (it weighs what it cost); a
+finished thing is installed at once. The log says `BUILT · FRAME`; a row that
+cannot start says why (`NEED METAL`, `PRINTER BUSY`, `HOLD FULL`, `BUILT`). The
+screen and a PRINT row on the HUD show each printer's progress. A built
+JUMP DRIVE reaches 15 ly, and always the three nearest systems.
 
 Crashing, or flying into the star, fades to black and puts the ship back in a
 stable orbit, 0.6 radii above the nearest world, with the nose prograde. The
