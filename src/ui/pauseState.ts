@@ -132,8 +132,8 @@ export function pauseControls(
     [keyLabel(mining.mine), 'MINE (AGAIN TO STOP)'],
     [keyLabel(mining.refine), 'REFINE ICE TO PROPELLANT'],
     [keyLabel(mining.repair), 'REPAIR THE TANK'],
-    // [v4-resources] plan 6: the hold, the beam's choice and jettison (DESIGN-6 §7.5).
-    [keyLabel(keys.resources ?? RESOURCES_KEY), 'RESOURCES — HOLD, BEAM, JETTISON'],
+    // [v4-resources] plan 6: the hold, the beam's choice and jettison (DESIGN-6 §7.5); [v5] plan 1: BUILD.
+    [keyLabel(keys.resources ?? RESOURCES_KEY), 'RESOURCES — HOLD, BEAM, BUILD, JETTISON'],
     // [v4-fuel]
     [
       `${keyLabel(emergency.open)} · ${keyLabel(emergency.cannibalize)} / ${keyLabel(emergency.beacon)} / ${keyLabel(emergency.cannibalizeCargo)}`,
