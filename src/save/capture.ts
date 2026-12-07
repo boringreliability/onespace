@@ -2,7 +2,7 @@
  * A save from the running game, and back (v4 sub-plan 3, Task 3).
  *
  * `buildSave` reads the live world into a Save (the current format) and changes nothing in it
- * but the journal (drained into the save). `applySave` puts one back.
+ * but the journal (drained once the save is built). `applySave` puts one back.
  *
  *  - Player and world are separate (P2); both clocks ride on everything (P5).
  *  - Cruise is saved as having dropped out at the nearest stable point
@@ -269,7 +269,10 @@ export function buildSave(w: SaveWorld, prev: Save | null): Save {
   // The books: announce cruise's pending leg, then book what is left as thrust.
   w.cruise?.flushLeg();
   w.journal.settleThrust(tank ? tank.massKg : null, tank ? OPENING_TANK_KG : 0);
-  const actions = compactEntries([...(prev?.actions ?? []), ...w.journal.drain()], MAX_ACTIONS);
+  // Final review I1: read the pending entries without removing them; the
+  // journal is drained only once the save exists, so a throw below keeps them
+  // for the next attempt (SaveGame retries) instead of losing them.
+  const actions = compactEntries([...(prev?.actions ?? []), ...w.journal.peek()], MAX_ACTIONS);
 
   const universeId = `${u.galaxy.id}:v1`;
   const sys = u.system;
@@ -283,7 +286,7 @@ export function buildSave(w: SaveWorld, prev: Save | null): Save {
     builds: w.printer ? w.printer.snapshot() : (prev?.ship.builds ?? []),
   });
 
-  return {
+  const save: Save = {
     format: CURRENT_FORMAT,
     saveId: prev?.saveId ?? crypto.randomUUID(),
     universeId,
@@ -309,6 +312,9 @@ export function buildSave(w: SaveWorld, prev: Save | null): Save {
     world: { universeId, entries: aggregateMined(w.worldState.entries()) },
     actions,
   };
+  // Last step: the save is built, so what it holds leaves the journal now.
+  w.journal.drain();
+  return save;
 }
 
 export interface ApplyOptions {
