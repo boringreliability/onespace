@@ -4,7 +4,8 @@
  *
  * Without a drive nothing is in reach. With one, a system is in reach when it
  * is among the `ALWAYS_IN_RANGE` nearest (so a short drive never strands a
- * ship) or no farther than the drive's range. Pure: no DOM, no state.
+ * ship) or no farther than the drive's range (give or take
+ * RANGE_EPSILON_LY of float dust). Pure: no DOM, no state.
  */
 
 type Vec3 = readonly [number, number, number];
@@ -14,6 +15,16 @@ export const NO_JUMP_DRIVE_TEXT = 'NO JUMP DRIVE';
 export const NO_DRIVE_CELL_TEXT = 'NO DRIVE';
 /** How many of the nearest systems a drive always reaches, whatever its range. */
 export const ALWAYS_IN_RANGE = 3;
+
+/**
+ * Final review M3: float dust at the range's edge, ly. The distance is a
+ * `Math.hypot`, the chart keeps a system by `d² ≤ r²`; for a system on the
+ * edge the two can differ in the last bit (140.00000000000003 against 140).
+ * A distance this little over the range still counts as in range — for every
+ * drive, inherited or built. Far below anything a player could see (the chart
+ * shows 0.01 ly at most), and far below a real overshoot (+0.001 ly is refused).
+ */
+export const RANGE_EPSILON_LY = 1e-6;
 
 export function outOfRangeText(rangeLy: number): string {
   return `OUT OF RANGE — ${Math.round(rangeLy)} LY`;
@@ -71,6 +82,6 @@ export function jumpGate(i: JumpGateInput): JumpGate {
   if (i.systemId !== null && i.nearest.includes(i.systemId)) return { ok: true };
   // A distance or range that is not a finite number ≥ 0 reaches nothing beyond the nearest.
   const d = i.distanceLy;
-  if (Number.isFinite(d) && d >= 0 && Number.isFinite(i.rangeLy) && d <= i.rangeLy) return { ok: true };
+  if (Number.isFinite(d) && d >= 0 && Number.isFinite(i.rangeLy) && d <= i.rangeLy + RANGE_EPSILON_LY) return { ok: true };
   return { ok: false, reason: 'out-of-range', text: outOfRangeText(i.rangeLy) };
 }
