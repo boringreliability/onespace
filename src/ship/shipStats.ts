@@ -41,7 +41,7 @@ export const TANK_SECTION_KG = 5_000;
 export const BEAM_EMITTER_KG_S = 75;
 /** Range of the drive a v4 save inherits: the whole chart, ly. */
 export const INHERITED_JUMP_RANGE_LY = 140;
-/** Range of a built JUMP DRIVE, ly. Provisional: Task 6 measures it. */
+/** Range of a built JUMP DRIVE, ly. Measured in Task 6 and decided in D56; provisional until sub-plan 5. */
 export const JUMP_DRIVE_RANGE_LY = 15;
 
 export interface ShipStats {
