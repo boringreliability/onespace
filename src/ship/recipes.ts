@@ -138,3 +138,28 @@ export function costText(r: Recipe): string {
     item === 'silicate' || (three && item === 'circuit') ? SHORT_NAME[item]! : ITEM_NAME[item];
   return r.cost.map((c) => `${c.n} ${name(c.item)}`).join(three ? ' ' : ' + ');
 }
+
+/** The logbook key of the first jump drive's note (one entry, however often it comes). */
+export const DRIVE_BUILT_KEY = 'drive:built';
+
+/**
+ * The logbook note a finished JUMP DRIVE writes, as a WAL recovery
+ * (bootLoad's `mergeCritical`) writes it. It is word for word the note the
+ * live path writes (registry's `build:finished` listener, kept literal there:
+ * driveBuilt.registry.test.ts reads that source); change both together.
+ */
+export function driveBuiltNote(system: string, rangeLy: number): {
+  readonly key: string;
+  readonly kind: 'note';
+  readonly system: string;
+  readonly title: string;
+  readonly body: string[];
+} {
+  return {
+    key: DRIVE_BUILT_KEY,
+    kind: 'note',
+    system,
+    title: 'JUMP DRIVE BUILT',
+    body: [`built in ${system} · range ${Math.round(rangeLy)} ly`],
+  };
+}

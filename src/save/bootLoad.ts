@@ -22,7 +22,8 @@
  *    covers (the highest seq in its actions, a checkpoint counting with its
  *    upToSeq). It is appended and applied by the replay rules (R16): the
  *    ship's tank and hold, a `mined` entry into the world (P2), a
- *    cannibalization's timesUsed, and a beacon's logbook note.
+ *    cannibalization's timesUsed, and a beacon's logbook note (and, [v5], a
+ *    finished JUMP DRIVE's `drive:built` note, once).
  *  - Only a writer tab keeps a copy (of an unreadable slot or a losing game).
  *  - The legacy logbook is offered only when nothing at all is stored.
  *  - `replaceGame` (NEW GAME, a failed restore) destroys nothing: the old
@@ -42,7 +43,8 @@
 import type { Route } from '@/core/Route';
 import type { UniverseOptions } from '@/game/Universe';
 import { BEACON_NOTE_TITLE } from '@/ship/emergency';
-import { recipe, type PrintId } from '@/ship/recipes';
+import { DRIVE_BUILT_KEY, driveBuiltNote, recipe, type PrintId } from '@/ship/recipes';
+import { shipStats } from '@/ship/shipStats';
 import { consistentFit, type FitBuild } from './consistency';
 import { legacyLogToV1, migrate } from './migrate';
 import { applyEntry, zeroState, type FullReplayState } from './replay';
@@ -130,6 +132,8 @@ export function mergeCritical(s: Save, entries: readonly WalEntry[]): Save {
   /** [v5] The save's builds, moved by the WAL's build entries. */
   const builds: FitBuild[] = out.ship.builds.map((b) => ({ ...b }));
   let built = false;
+  /** [v5] An ok JUMP DRIVE build-finish came back through the WAL (final review M2). */
+  let driveFinished = false;
   /** kg the last jettison-all before a beacon threw out. */
   let jettisonedKg = 0;
   for (const e of fresh) {
@@ -148,7 +152,10 @@ export function mergeCritical(s: Save, entries: readonly WalEntry[]): Save {
         const a = e.payload.action;
         if (!e.payload.result.ok) break;
         if (a.kind === 'build-start') builds.push({ recipe: a.recipe, remainingS: recipe(a.recipe).seconds });
-        else if (a.kind === 'build-finish') removeLeastLeft(builds, a.recipe);
+        else if (a.kind === 'build-finish') {
+          removeLeastLeft(builds, a.recipe);
+          if (a.recipe === 'jump-drive') driveFinished = true;
+        }
         break;
       }
       case 'emergency':
@@ -197,6 +204,13 @@ export function mergeCritical(s: Save, entries: readonly WalEntry[]): Save {
     const fit = consistentFit({ installed: st.installed, inheritedDrive: out.ship.inheritedDrive, builds });
     out.ship.installed = { ...fit.installed };
     out.ship.builds = fit.builds;
+  }
+  // [v5] Final review M2: the live path notes the first JUMP DRIVE in the
+  // logbook on build:finished; a finish recovered from the WAL writes the
+  // same note, once (as the live path's upsert keeps one: never a second).
+  if (driveFinished && out.ship.installed['jump-drive'] > 0 && !out.log.entries.some((e) => e.key === DRIVE_BUILT_KEY)) {
+    const range = shipStats(out.ship.installed, out.ship.inheritedDrive).jumpRangeLy;
+    out.log.entries.push({ ...driveBuiltNote(out.player.system.name, range), at: out.log.time, visits: 1 });
   }
   return out;
 }
