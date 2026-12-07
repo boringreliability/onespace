@@ -31,7 +31,9 @@ for sig.
   byg-poster (D57).
 - Server og klient udrulles sammen; databasen er uændret (D57).
 
-## Kendt, ved at blive rettet
+## Rettet i slutreviewets rettelsesrunde
 
-- Kaster `buildSave` efter `journal.drain()`, er de tømte journalposter tabt (D57). Rettes
-  test-først i slutreviewets rettelsesrunde.
+- `buildSave` læser journalen med `peek()` og tømmer den (`drain()`) først, når savet er bygget, så
+  et kast undervejs ikke taber journalposter (D57).
+- Et JUMP DRIVE, der kun kom tilbage gennem WAL'en, får sin logbogsnote `drive:built` (D57).
+- Hop-porten tåler float-støv på rækkeviddens kant (`RANGE_EPSILON_LY` = 1e-6 ly, D56).

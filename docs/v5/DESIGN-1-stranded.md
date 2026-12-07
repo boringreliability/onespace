@@ -307,8 +307,8 @@ Afgjort i [plan-1-stranded.md](plan-1-stranded.md) og ført ud i koden; beslutni
 9. **HUD'ens CARGO-total** tæller delene med, men viser kun de fire råstoflinjer.
 
 Desuden, fra udførelsen: skærmen åbner altid i HOLD-kolonnen (et byg er et bevidst valg); startsystemet
-og dets udvidede søgning er målt og beskrevet i D56; kendte følger af WAL-reglen og den kendte
-`journal.drain()`-fejl står i D57.
+og dets udvidede søgning er målt og beskrevet i D56; kendte følger af WAL-reglen står i D57, og
+`journal.drain()`-fejlen er rettet (journalen tømmes først, når savet er bygget, D57).
 
 **Rettelser til kodehenvisningerne i §3 og §6** (som de stod, da planen blev skrevet):
 
