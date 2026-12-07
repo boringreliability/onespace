@@ -78,3 +78,62 @@ describe('HUD CARGO block', () => {
     expect(r.count).toBe(0);
   });
 });
+
+// =============================================================================
+// v5 sub-plan 1, Task 8 (phase A) — the HUD's CARGO block weighs the parts
+// (plan, open point 9: the CARGO total counts the parts, but only the four
+// resource lines are shown). A hold of parts only is a hold with something in
+// it: the block is shown. A part weighs its raw price (DESIGN-1 §5.4):
+// FRAME 400, CIRCUIT 320, COIL 340 kg.
+// =============================================================================
+
+import { partWeightKg } from '@/ship/recipes';
+
+function holdWithParts(c: Partial<Record<'ice' | 'metal' | 'silicate' | 'rare', number>>, parts: Partial<Record<'frame' | 'circuit' | 'coil', number>>): Cargo {
+  const cargo = new Cargo(CARGO_CAPACITY_KG);
+  cargo.restore(c, parts);
+  return cargo;
+}
+
+describe('HUD CARGO block — the parts weigh in (plan 1 task 8)', () => {
+  it('Given the part weights, Then FRAME 400, CIRCUIT 320, COIL 340 kg — guard', () => {
+    expect(partWeightKg('frame')).toBe(400);
+    expect(partWeightKg('circuit')).toBe(320);
+    expect(partWeightKg('coil')).toBe(340);
+  });
+
+  it('Given 1 000 kg ice and 1 FRAME, Then the total is 1 400 KG (CARGO 1 400 / 8 000 KG) and there is one line, ICE', () => {
+    const r = readCargo(holdWithParts({ ice: 1_000 }, { frame: 1 }), createCargoReadout());
+    expect(r.visible).toBe(true);
+    expect(r.totalKg).toBe(1_400);
+    expect(cargoTotalText(r.totalKg, r.capacityKg)).toBe('CARGO 1 400 / 8 000 KG');
+    expect(r.count).toBe(1);
+    expect(r.resources.slice(0, r.count)).toEqual(['ice']);
+  });
+
+  it('Given one FRAME, one CIRCUIT and one COIL and no raw cargo, Then the block is shown with a total of 1 060 KG and no resource lines', () => {
+    const r = readCargo(holdWithParts({}, { frame: 1, circuit: 1, coil: 1 }), createCargoReadout());
+    expect(r.visible).toBe(true);
+    expect(r.totalKg).toBe(1_060);
+    expect(r.count).toBe(0);
+  });
+
+  for (const [part, kg] of [['frame', 400], ['circuit', 320], ['coil', 340]] as const) {
+    it(`Given only 2 ${part.toUpperCase()}, Then the block is shown and the total is ${2 * kg} KG`, () => {
+      const r = readCargo(holdWithParts({}, { [part]: 2 }), createCargoReadout());
+      expect(r.visible).toBe(true);
+      expect(r.totalKg).toBe(2 * kg);
+    });
+  }
+
+  it('Given the total, Then it is the hold\'s own totalKg (one source for the weight of the hold)', () => {
+    const cargo = holdWithParts({ metal: 250.5, rare: 10 }, { coil: 3, frame: 1 });
+    expect(readCargo(cargo, createCargoReadout()).totalKg).toBe(cargo.totalKg);
+  });
+
+  it('Given parts thrown out until the hold is empty, Then the block is hidden again — guard', () => {
+    const r = readCargo(holdWithParts({}, {}), createCargoReadout());
+    expect(r.visible).toBe(false);
+    expect(r.totalKg).toBe(0);
+  });
+});

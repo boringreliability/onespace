@@ -17,8 +17,30 @@
  *    chords and the unbound function keys (resourcesKey says which).
  *  - Jettison goes through `applyCargoAction` (one `cargo:action`; SaveGame
  *    asks for a 'jettison' save), the beam's choice through
- *    `mining.setBeamResource`, closing through `modes.go('flight')`.
+ *    `mining.setBeamResource`, closing through `modes.go('flight')`; then the
+ *    pointer lock is asked for again (v5 plan 1 task 9, as RESUME does).
  *  - The selection starts on ice and is remembered between openings.
+ *
+ * v5 sub-plan 1, Task 8 — BUILD, PARTS and the printer lines (DESIGN-1 §5.6):
+ *  - ← / → move the mark between HOLD and BUILD; ↑ / ↓ run over the four
+ *    resources and the parts held (HOLD) or the BUILD rows (REFINE, REPAIR,
+ *    then the print recipes the ship knows). The rows marked in each column
+ *    are remembered, but the screen always opens in HOLD (Task 9: an Enter on
+ *    opening sets the beam, never starts a build).
+ *  - Enter on a printer row asks the printer (`printer.start`): it pays and
+ *    starts, or logs why not (its own warn line). A part thrown out goes
+ *    through `applyBuildAction(jettison-part)` and logs `JETTISONED · 1 FRAME`
+ *    (the count is the result's `partsOut`). After any jettison the printer
+ *    settles, so a part waiting for room takes it on that very key.
+ *  - The sheet is always drawn with the printer's refusal, so a row says what
+ *    the printer would answer. BUILD's rows follow the view's length; PARTS
+ *    stands under HOLD only with parts aboard; the printer lines stand above
+ *    the footer. The marked row is kept in view (the sheet scrolls itself).
+ *  - SaveGame asks for a 'build' save on every build:action that went
+ *    through; it sleeps while the screen is open, so it is written on the
+ *    first flight tick after.
+ *  - The printer and `universe.ship` are optional: without them BUILD is
+ *    REFINE and REPAIR, and there are no printer lines.
  *
  * The constructor, update() and onKeyDown() touch no DOM until init() built it
  * (tests run in node and never call init()). Built with createElement +
@@ -32,12 +54,19 @@ import type { Resource } from '@/gen/belt';
 import type { ActionState, MiningKind } from '@/game/Mining';
 import { OCCUPIED_TEXT, formatKg } from '@/game/miningRules';
 import { registerShot } from '@/game/Shots';
-import { CARGO_CAPACITY_KG, applyCargoAction, type Cargo } from '@/ship/cargo';
+import { requestPointerLockQuietly } from '@/ui/pointerLock';
+import type { Printer, PrinterView } from '@/game/Printer';
+import { applyBuildAction, applyCargoAction, type Cargo } from '@/ship/cargo';
+import { buildRefusal, type BuildRefusal, type HoldView } from '@/ship/printRules';
+import { ITEM_NAME, PRINT_IDS, type PartId, type PrintId, type RecipeId } from '@/ship/recipes';
+import { DEFAULT_SHIP_STATS, NOTHING_INSTALLED, type Installed } from '@/ship/shipStats';
 import type { Propellant } from '@/ship/propellant';
 import {
   RESOURCE_ORDER,
+  holdMassKg,
   resourcesKey,
   resourcesView,
+  type ResourcesColumn,
   type ResourcesEvent,
   type ResourcesView,
   type ResourcesViewInput,
@@ -46,7 +75,9 @@ import {
 /** The screen's title (plan 6 Global Constraints: verbatim). */
 export const RESOURCES_TITLE = 'RESOURCES';
 /** The column headings, left to right (verbatim). */
-export const RESOURCES_COLUMNS: readonly string[] = Object.freeze(['HOLD', 'BEAM', 'USES']);
+export const RESOURCES_COLUMNS: readonly string[] = Object.freeze(['HOLD', 'BEAM', 'BUILD']);
+/** [v5] The heading over the parts held, under HOLD (verbatim). */
+export const RESOURCES_PARTS_HEADING = 'PARTS';
 
 /** Seconds for the sheet to fade, as the pause sheet. */
 const FADE = 0.18;
@@ -57,6 +88,11 @@ function jettisonedText(kgOut: number, r: Resource): string {
   return `JETTISONED · ${formatKg(kgOut)} KG ${r.toUpperCase()}`;
 }
 
+/** [v5] The log line for the parts that really left (the result's partsOut). */
+function jettisonedPartsText(partsOut: number, p: PartId): string {
+  return `JETTISONED · ${partsOut} ${ITEM_NAME[p]}`;
+}
+
 export interface ResourcesOptions {
   /** `Universe` satisfies it. */
   readonly universe: {
@@ -64,6 +100,8 @@ export interface ResourcesOptions {
     readonly frozen: boolean;
     readonly cargo: Cargo | null;
     readonly flight: { readonly propellant: Propellant | null };
+    /** [v5] The recipes the ship knows. Optional: without it BUILD is REFINE and REPAIR. */
+    readonly ship?: { readonly known: readonly PrintId[] };
   };
   readonly mining: {
     readonly beamResource: Resource;
@@ -78,9 +116,25 @@ export interface ResourcesOptions {
    * built without one never refuses for it; registry.ts passes it.
    */
   readonly emergency?: { readonly open: boolean };
+  /**
+   * [v5] The printer (`Printer` satisfies it): BUILD's Enter starts a build,
+   * the rows say its refusal, the printer lines its slots. Optional: without
+   * one nothing is built and no printer line is drawn; registry.ts passes it.
+   */
+  readonly printer?: Pick<Printer, 'start' | 'settle' | 'slots' | 'refusal'>;
+  /**
+   * [v5] plan 1 task 9: the canvas, asked for the pointer lock again when the
+   * screen closes (DESIGN-1 §5.9 item 3). Optional: without it closing leaves
+   * the pointer free, as before; registry.ts passes the renderer's canvas.
+   */
+  readonly canvas?: { requestPointerLock?: () => unknown } | null;
 }
 
 const EMPTY_HOLD: Readonly<Record<Resource, number>> = Object.freeze({ ice: 0, rare: 0, metal: 0, silicate: 0 });
+const NO_PARTS: Readonly<Record<PartId, number>> = Object.freeze({ frame: 0, circuit: 0, coil: 0 });
+const NOTHING_KNOWN: readonly PrintId[] = Object.freeze([]);
+/** The refusal row without a printer (liveView never asks then; a safe answer if it did). */
+const NO_PRINTER: BuildRefusal = Object.freeze({ reason: 'unknown' as const });
 
 interface HoldRowEls {
   readonly row: HTMLElement;
@@ -89,10 +143,15 @@ interface HoldRowEls {
   readonly kg: HTMLElement;
   readonly beam: HTMLElement;
 }
-interface UseRowEls {
+interface BuildRowEls {
+  readonly mark: HTMLElement;
   readonly label: HTMLElement;
   readonly cost: HTMLElement;
   readonly status: HTMLElement;
+}
+interface PartRowEls {
+  readonly mark: HTMLElement;
+  readonly text: HTMLElement;
 }
 
 export class Resources implements GameModule {
@@ -101,12 +160,29 @@ export class Resources implements GameModule {
   private readonly opts: ResourcesOptions;
   /** The selected line; ice the first time, then whatever was last selected. */
   private selected: Resource = 'ice';
+  /**
+   * [v5] The column the mark is in (HOLD on every opening, Task 9), the part
+   * marked in HOLD (null: a resource), the row marked in BUILD.
+   */
+  private column: ResourcesColumn = 'hold';
+  private part: PartId | null = null;
+  private recipe: RecipeId = 'refine';
 
   private root: HTMLDivElement | null = null;
   private totalEl: HTMLElement | null = null;
   private footEl: HTMLElement | null = null;
   private holdRows: HoldRowEls[] = [];
-  private useRows: UseRowEls[] = [];
+  private colEls: HTMLElement[] = [];
+  /** [v5] PARTS under HOLD (heading and lines), the BUILD rows and the printer lines: rebuilt to the view's length. */
+  private partsBox: HTMLElement | null = null;
+  private partsShown = true;
+  private partRows: PartRowEls[] = [];
+  private buildBox: HTMLElement | null = null;
+  private buildRows: BuildRowEls[] = [];
+  private printBox: HTMLElement | null = null;
+  private printLines: HTMLElement[] = [];
+  /** The marked row as last drawn ("column:index"), so it is scrolled into view only when it moves. */
+  private lastMark = '';
   private amount = 0;
   private lastAmount = -1;
   /** A review shot is showing a fixed view: update() leaves the sheet alone. */
@@ -141,7 +217,13 @@ export class Resources implements GameModule {
     this.root?.remove();
     this.root = null;
     this.holdRows = [];
-    this.useRows = [];
+    this.colEls = [];
+    this.partsBox = null;
+    this.partRows = [];
+    this.buildBox = null;
+    this.buildRows = [];
+    this.printBox = null;
+    this.printLines = [];
   }
 
   update(dt: number, ctx: EngineContext): void {
@@ -179,7 +261,15 @@ export class Resources implements GameModule {
     this.stale.delete(e.code);
     const r = resourcesKey(
       { code: e.code, shift: e.shiftKey, repeat: e.repeat, ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey },
-      { selected: this.selected, cargo: this.hold() },
+      {
+        selected: this.selected,
+        cargo: this.hold(),
+        parts: this.parts(),
+        column: this.column,
+        part: this.part,
+        recipe: this.recipe,
+        known: this.known(),
+      },
     );
     if (r.preventDefault) e.preventDefault();
     // Always, whatever the default: a key on the screen never flies the ship.
@@ -213,6 +303,8 @@ export class Resources implements GameModule {
     if (warp.phase !== 'idle') return this.refuse(OCCUPIED_TEXT.jump);
     if (!modes.can('resources')) return;
     this.releasePointer();
+    // Task 9 (Task 8 review M4): always HOLD, so Enter on opening is the beam's.
+    this.column = 'hold';
     modes.go('resources');
   }
 
@@ -224,9 +316,23 @@ export class Resources implements GameModule {
     switch (e.kind) {
       case 'select':
         this.selected = e.resource;
+        this.part = null;
+        break;
+      case 'select-part':
+        this.part = e.part;
+        break;
+      case 'select-recipe':
+        this.recipe = e.recipe;
+        break;
+      case 'column':
+        this.column = e.column;
         break;
       case 'beam':
         this.opts.mining.setBeamResource(e.resource);
+        break;
+      case 'build':
+        // The printer answers: it pays and starts, or logs why not (once).
+        this.opts.printer?.start(e.recipe);
         break;
       case 'jettison': {
         const cargo = this.opts.universe.cargo;
@@ -237,10 +343,24 @@ export class Resources implements GameModule {
           kg: e.kg,
         });
         if (res.ok) bus.emit('log', { text: jettisonedText(res.kgOut, e.resource), tone: 'normal' });
+        // A part waiting in a printer takes the room on this very key.
+        this.opts.printer?.settle();
+        break;
+      }
+      case 'jettison-part': {
+        const cargo = this.opts.universe.cargo;
+        if (!cargo) return;
+        const res = applyBuildAction(cargo, { kind: 'jettison-part', part: e.part, count: e.count });
+        if (res.ok) bus.emit('log', { text: jettisonedPartsText(res.partsOut, e.part), tone: 'normal' });
+        this.opts.printer?.settle();
         break;
       }
       case 'close':
-        if (modes.can('flight')) modes.go('flight');
+        if (modes.can('flight')) {
+          modes.go('flight');
+          // After the mode is flight, as the pause sheet's RESUME (Task 9).
+          requestPointerLockQuietly(this.opts.canvas ?? null);
+        }
         return;
     }
     this.render();
@@ -250,16 +370,40 @@ export class Resources implements GameModule {
     return this.opts.universe.cargo?.snapshot() ?? EMPTY_HOLD;
   }
 
-  /** What the screen shows now, from the live hold, the beam and Mining's rows. */
+  private parts(): Readonly<Record<PartId, number>> {
+    return this.opts.universe.cargo?.partsSnapshot() ?? NO_PARTS;
+  }
+
+  private known(): readonly PrintId[] {
+    return this.opts.universe.ship?.known ?? NOTHING_KNOWN;
+  }
+
+  /** The printer's refusal, asked per row (bound once). Without a printer: blocked, never a false READY. */
+  private readonly refusal = (id: PrintId): BuildRefusal | null => {
+    const printer = this.opts.printer;
+    return printer ? printer.refusal(id) : NO_PRINTER;
+  };
+
+  /**
+   * What the screen shows now, from the live hold, the beam, Mining's rows and
+   * the printer: always with its refusal (Task 7 review M2), so a known recipe
+   * that may start reads READY, never UNKNOWN RECIPE.
+   */
   private liveView(): ResourcesView {
-    const { universe, mining } = this.opts;
+    const { universe, mining, printer } = this.opts;
     return resourcesView({
       cargo: this.hold(),
+      parts: this.parts(),
       capacityKg: universe.cargo?.capacityKg ?? 0,
       selected: this.selected,
       beam: mining.beamResource,
       refine: mining.status('refine'),
       repair: mining.status('repair'),
+      column: this.column,
+      part: this.part,
+      recipe: this.recipe,
+      known: this.known(),
+      ...(printer ? { refusal: this.refusal, printers: printer.slots() } : {}),
     });
   }
 
@@ -305,6 +449,9 @@ export class Resources implements GameModule {
     const held = fixed?.held ?? this.hold();
     if (this.totalEl) this.totalEl.textContent = v.header;
     if (this.footEl) this.footEl.textContent = v.footer;
+    // The column the mark is in is lit (HOLD and BEAM go together).
+    this.colEls.forEach((h, i) => h.classList.toggle('is-active', (i === 2) === (v.column === 'build')));
+    let marked: HTMLElement | null = null;
     v.hold.forEach((line, i) => {
       const els = this.holdRows[i];
       if (!els) return;
@@ -318,14 +465,111 @@ export class Resources implements GameModule {
       els.row.classList.toggle('is-beam', line.beam);
       // Shown as 0 KG (formatKg rounds below 0.5 down): drawn dim.
       els.row.classList.toggle('is-empty', !(held[line.resource] >= 0.5));
+      if (line.selected) marked = els.name;
     });
-    v.uses.forEach((use, i) => {
-      const els = this.useRows[i];
-      if (!els) return;
-      els.label.textContent = use.label;
-      els.cost.textContent = use.cost;
-      els.status.textContent = use.status;
-      els.status.dataset.tone = use.tone;
+
+    // PARTS: only with parts aboard; one line per part held.
+    this.fitParts(v.parts.length);
+    v.parts.forEach((line, i) => {
+      const els = this.partRows[i]!;
+      els.text.textContent = line.text;
+      els.mark.textContent = line.selected ? '▸' : '';
+      els.text.classList.toggle('is-selected', line.selected);
+      els.mark.classList.toggle('is-selected', line.selected);
+      if (line.selected) marked = els.text;
+    });
+
+    // BUILD: the hand rows, then the known printer rows.
+    this.fitBuild(v.build.length);
+    v.build.forEach((row, i) => {
+      const els = this.buildRows[i]!;
+      els.label.textContent = row.label;
+      els.cost.textContent = row.cost;
+      els.status.textContent = row.status;
+      els.status.dataset.tone = row.tone;
+      els.mark.textContent = row.selected ? '▸' : '';
+      for (const c of [els.mark, els.label, els.cost, els.status]) c.classList.toggle('is-selected', row.selected);
+      if (row.selected) marked = els.label;
+    });
+
+    // The printer lines, above the footer.
+    this.fitPrinters(v.printers.length);
+    v.printers.forEach((text, i) => {
+      this.printLines[i]!.textContent = text;
+    });
+
+    this.keepInView(v, marked);
+  }
+
+  /** The marked row is kept in view when it moved (the sheet scrolls itself). */
+  private keepInView(v: ResourcesView, marked: HTMLElement | null): void {
+    let at: number;
+    if (v.column === 'build') at = v.build.findIndex((r) => r.selected);
+    else {
+      const part = v.parts.findIndex((p) => p.selected);
+      at = part >= 0 ? v.hold.length + part : v.hold.findIndex((r) => r.selected);
+    }
+    const mark = `${v.column}:${at}`;
+    if (mark === this.lastMark) return;
+    this.lastMark = mark;
+    const el = marked as (HTMLElement & { scrollIntoView?: (o: ScrollIntoViewOptions) => void }) | null;
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** A grid cell in `parent`, at `row` and in `cls`'s column. */
+  private cell(parent: HTMLElement, cls: string, row: number): HTMLElement {
+    const c = document.createElement('span');
+    c.className = cls;
+    c.style.gridRow = String(row);
+    parent.appendChild(c);
+    return c;
+  }
+
+  /** PARTS: the heading shown only with parts; `n` part lines under it. */
+  private fitParts(n: number): void {
+    const box = this.partsBox;
+    if (!box) return;
+    const show = n > 0;
+    if (show !== this.partsShown) {
+      this.partsShown = show;
+      box.style.display = show ? '' : 'none';
+    }
+    if (n === this.partRows.length) return;
+    for (const r of this.partRows) {
+      r.mark.remove();
+      r.text.remove();
+    }
+    // Under the four lines and the heading.
+    const first = RESOURCE_ORDER.length + 3;
+    this.partRows = Array.from({ length: n }, (_, i) => ({
+      mark: this.cell(box, 'os-rs-mark', first + i),
+      text: this.cell(box, 'os-rs-part', first + i),
+    }));
+  }
+
+  /** BUILD: `n` rows (mark, label, cost, status), rebuilt when the view's length changes. */
+  private fitBuild(n: number): void {
+    const box = this.buildBox;
+    if (!box || n === this.buildRows.length) return;
+    for (const r of this.buildRows) for (const c of [r.mark, r.label, r.cost, r.status]) c.remove();
+    this.buildRows = Array.from({ length: n }, (_, i) => ({
+      mark: this.cell(box, 'os-rs-use-mark', i + 2),
+      label: this.cell(box, 'os-rs-use-label', i + 2),
+      cost: this.cell(box, 'os-rs-use-cost', i + 2),
+      status: this.cell(box, 'os-rs-use-status', i + 2),
+    }));
+  }
+
+  /** The printer lines: one per slot. */
+  private fitPrinters(n: number): void {
+    const box = this.printBox;
+    if (!box || n === this.printLines.length) return;
+    for (const l of this.printLines) l.remove();
+    this.printLines = Array.from({ length: n }, () => {
+      const l = document.createElement('div');
+      l.className = 'os-rs-printer';
+      box.appendChild(l);
+      return l;
     });
   }
 
@@ -355,20 +599,19 @@ export class Resources implements GameModule {
     head.append(title, this.totalEl);
     sheet.appendChild(head);
 
-    // One grid: the hold (mark, name, kg), the beam, then the uses (label, cost, status).
+    // One grid: the hold (mark, name, kg), the beam, then BUILD (mark, label, cost, status).
     const grid = document.createElement('div');
     grid.className = 'os-rs-grid';
     sheet.appendChild(grid);
-    const [holdCol, beamCol, usesCol] = RESOURCES_COLUMNS;
-    const heading = (text: string | undefined, cls: string): void => {
+    const [holdCol, beamCol, buildCol] = RESOURCES_COLUMNS;
+    const heading = (text: string | undefined, cls: string): HTMLElement => {
       const h = document.createElement('div');
       h.className = `os-rs-col ${cls}`;
       h.textContent = text ?? '';
       grid.appendChild(h);
+      return h;
     };
-    heading(holdCol, 'os-rs-col-hold');
-    heading(beamCol, 'os-rs-col-beam');
-    heading(usesCol, 'os-rs-col-uses');
+    this.colEls = [heading(holdCol, 'os-rs-col-hold'), heading(beamCol, 'os-rs-col-beam'), heading(buildCol, 'os-rs-col-build')];
 
     this.holdRows = RESOURCE_ORDER.map((_, i) => {
       const row = document.createElement('div');
@@ -384,16 +627,31 @@ export class Resources implements GameModule {
       grid.appendChild(row);
       return els;
     });
-    this.useRows = [0, 1].map((i) => {
-      const cell = (cls: string): HTMLElement => {
-        const c = document.createElement('span');
-        c.className = cls;
-        c.style.gridRow = String(i + 2);
-        grid.appendChild(c);
-        return c;
-      };
-      return { label: cell('os-rs-use-label'), cost: cell('os-rs-use-cost'), status: cell('os-rs-use-status') };
-    });
+
+    // PARTS under HOLD: a box that takes no box of its own (display: contents), hidden without parts.
+    const parts = document.createElement('div');
+    parts.className = 'os-rs-box';
+    grid.appendChild(parts);
+    const partsHead = document.createElement('div');
+    partsHead.className = 'os-rs-col os-rs-col-parts';
+    partsHead.style.gridRow = String(RESOURCE_ORDER.length + 2);
+    partsHead.textContent = RESOURCES_PARTS_HEADING;
+    parts.appendChild(partsHead);
+    this.partsBox = parts;
+    this.partsShown = true;
+    this.partRows = [];
+
+    const build = document.createElement('div');
+    build.className = 'os-rs-box';
+    grid.appendChild(build);
+    this.buildBox = build;
+    this.buildRows = [];
+
+    // The printer lines, between the grid and the footer.
+    this.printBox = document.createElement('div');
+    this.printBox.className = 'os-rs-printers';
+    sheet.appendChild(this.printBox);
+    this.printLines = [];
 
     this.footEl = document.createElement('footer');
     this.footEl.className = 'os-rs-foot';
@@ -401,6 +659,7 @@ export class Resources implements GameModule {
 
     host.appendChild(root);
     this.root = root;
+    this.lastMark = '';
     this.render();
   }
 
@@ -440,6 +699,41 @@ export class Resources implements GameModule {
 const IDLE = { progress: 0, shownKg: 0, leftS: 0, resource: null } as const;
 const blocked = (reason: Extract<ActionState, { kind: 'blocked' }>['reason']): ActionState => ({ ...IDLE, kind: 'blocked', reason });
 const READY: ActionState = { ...IDLE, kind: 'ready' };
+const IDLE_PRINTER = (slot: number): PrinterView => ({ slot, recipe: null, progress: 0, waiting: false });
+
+/**
+ * [v5] What a shot's printer rows say: `buildRefusal` for that very hold, its
+ * printers and a fit a ship can really have (M-2: a shot shows what a player
+ * can see). A part in a printer (running or waiting) counts as building.
+ */
+function shotRefusal(
+  cargo: Readonly<Record<Resource, number>>,
+  parts: Readonly<Record<PartId, number>>,
+  capacityKg: number,
+  printers: readonly PrinterView[],
+  installed: Installed,
+): (id: PrintId) => BuildRefusal | null {
+  const hold: HoldView = { kg: (r) => cargo[r], parts: (p) => parts[p], freeKg: Math.max(0, capacityKg - holdMassKg(cargo, parts)) };
+  const building: PrintId[] = [];
+  for (const p of printers) if (p.recipe !== null) building.push(p.recipe);
+  return (id) => buildRefusal({ id, known: PRINT_IDS, installed, inheritedDrive: false, building, printers: printers.length, hold });
+}
+
+/** A shot's view: a new ship's known recipes, its printers, and the rules' refusal for that hold. */
+function shotView(
+  base: Omit<ResourcesViewInput, 'refusal' | 'known' | 'printers' | 'parts'>,
+  parts: Readonly<Record<PartId, number>>,
+  printers: readonly PrinterView[],
+  installed: Installed = NOTHING_INSTALLED,
+): ResourcesViewInput {
+  return {
+    ...base,
+    parts,
+    known: PRINT_IDS,
+    printers,
+    refusal: shotRefusal(base.cargo, parts, base.capacityKg, printers, installed),
+  };
+}
 
 export function registerResourcesShots(screen: Resources): void {
   const teardown = (): void => screen.hideShot();
@@ -447,16 +741,22 @@ export function registerResourcesShots(screen: Resources): void {
     name: 'resources-empty',
     live: true,
     description:
-      'The resources screen (I) on an empty hold: all four lines at 0 KG, ▸ and the beam ◉ on ICE, REFINE and REPAIR with nothing to work on. Title RESOURCES, columns HOLD / BEAM / USES, the full key footer unclipped.',
+      'The resources screen (I) on an empty hold: all four lines at 0 KG, ▸ and the beam ◉ on ICE, REFINE and REPAIR with nothing to work on, every printer row NEED METAL / NEED SILICATE / NEED FRAME …, PRINTER 1  IDLE. Title RESOURCES, columns HOLD / BEAM / BUILD, the full key footer unclipped.',
     apply() {
-      screen.showShot({
-        cargo: EMPTY_HOLD,
-        capacityKg: CARGO_CAPACITY_KG,
-        selected: 'ice',
-        beam: 'ice',
-        refine: blocked('nothing-to-refine'),
-        repair: blocked('nothing-to-repair'),
-      });
+      screen.showShot(
+        shotView(
+          {
+            cargo: EMPTY_HOLD,
+            capacityKg: DEFAULT_SHIP_STATS.cargoCapacityKg,
+            selected: 'ice',
+            beam: 'ice',
+            refine: blocked('nothing-to-refine'),
+            repair: blocked('nothing-to-repair'),
+          },
+          NO_PARTS,
+          [IDLE_PRINTER(0)],
+        ),
+      );
     },
     teardown,
   });
@@ -464,20 +764,78 @@ export function registerResourcesShots(screen: Resources): void {
     name: 'resources-full',
     live: true,
     description:
-      'The resources screen on a full hold (8 000 / 8 000 KG): ▸ on METAL, the beam ◉ on RARE; beside the HUD’s own tank (part full, undamaged) REFINE says ▸ READY and REPAIR TANK UNDAMAGED — what a player really sees with this hold. Nothing may wrap into the next column or clip at 1280×700.',
+      'The resources screen on a full hold (8 000 / 8 000 KG): ▸ on METAL, the beam ◉ on RARE; beside the HUD’s own tank (part full, undamaged) REFINE says ▸ READY and REPAIR TANK UNDAMAGED — what a player really sees with this hold. BUILD lists every recipe with what the printer would answer for this hold (the parts it can pay for ▸ READY, the things NEED FRAME). Nothing may wrap into the next column or clip at 1280×700.',
     apply() {
-      screen.showShot({
-        cargo: { ice: 5_000, rare: 250, metal: 1_000, silicate: 1_750 },
-        capacityKg: CARGO_CAPACITY_KG,
-        selected: 'metal',
-        beam: 'rare',
-        // What Mining.status says for this hold beside a part-full, undamaged
-        // tank (refineRefusal / repairRefusal) — the tank the HUD behind the
-        // shot shows. Never IN CRUISE / IN JUMP / BUSY: the screen cannot open
-        // in cruise or a jump, and opening ends an action.
-        refine: READY,
-        repair: blocked('nothing-to-repair'),
-      });
+      screen.showShot(
+        shotView(
+          {
+            cargo: { ice: 5_000, rare: 250, metal: 1_000, silicate: 1_750 },
+            capacityKg: DEFAULT_SHIP_STATS.cargoCapacityKg,
+            selected: 'metal',
+            beam: 'rare',
+            // What Mining.status says for this hold beside a part-full, undamaged
+            // tank (refineRefusal / repairRefusal) — the tank the HUD behind the
+            // shot shows. Never IN CRUISE / IN JUMP / BUSY: the screen cannot open
+            // in cruise or a jump, and opening ends an action.
+            refine: READY,
+            repair: blocked('nothing-to-repair'),
+          },
+          NO_PARTS,
+          [IDLE_PRINTER(0)],
+        ),
+      );
+    },
+    teardown,
+  });
+  registerShot({
+    name: 'resources-build',
+    live: true,
+    description:
+      'The resources screen with the mark in BUILD on CIRCUIT: all ten rows (REFINE, REPAIR, FRAME … JUMP DRIVE) with their prices and mixed statuses — PRINTER BUSY where the price is aboard, NEED RARE / NEED COIL / NEED FRAME where it is not — beside a hold with 3 FRAME and 1 CIRCUIT under PARTS, and the printer line PRINTER 1  FRAME  62 % above the footer. The longest price and status must fit at 1280×700; the sheet may scroll, the footer must stay whole.',
+    apply() {
+      screen.showShot(
+        shotView(
+          {
+            cargo: { ice: 2_400, rare: 30, metal: 900, silicate: 1_200 },
+            capacityKg: DEFAULT_SHIP_STATS.cargoCapacityKg,
+            selected: 'ice',
+            beam: 'ice',
+            column: 'build',
+            recipe: 'circuit',
+            // A half tank, undamaged (as resources-full).
+            refine: READY,
+            repair: blocked('nothing-to-repair'),
+          },
+          { frame: 3, circuit: 1, coil: 0 },
+          [{ slot: 0, recipe: 'frame', progress: 0.625, waiting: false }],
+        ),
+      );
+    },
+    teardown,
+  });
+  registerShot({
+    name: 'resources-parts',
+    live: true,
+    description:
+      'The resources screen with all three kinds of parts under PARTS (FRAME 4, CIRCUIT 2, COIL 1) and the mark ▸ on CIRCUIT in HOLD; a nearly full hold (7 940 / 8 000 KG); a ship with two printers: PRINTER 1  COIL  HOLD FULL (done, waiting for room) and PRINTER 2  IDLE. BUILD says what the printer would answer for that hold (PRINTER installed: BUILT).',
+    apply() {
+      screen.showShot(
+        shotView(
+          {
+            cargo: { ice: 3_000, rare: 60, metal: 1_400, silicate: 900 },
+            capacityKg: DEFAULT_SHIP_STATS.cargoCapacityKg,
+            selected: 'ice',
+            beam: 'ice',
+            column: 'hold',
+            part: 'circuit',
+            refine: READY,
+            repair: blocked('nothing-to-repair'),
+          },
+          { frame: 4, circuit: 2, coil: 1 },
+          [{ slot: 0, recipe: 'coil', progress: 1, waiting: true }, IDLE_PRINTER(1)],
+          { ...NOTHING_INSTALLED, printer: 1 },
+        ),
+      );
     },
     teardown,
   });
@@ -523,9 +881,10 @@ const CSS = /* css */ `
 .os-rs-grid {
   display: grid;
   /* The kg column has a fixed floor wide enough for 8 000 KG (letter-spacing
-     included), so BEAM and USES do not jump sideways when the widest number
-     changes (a jettison); the names are fixed words. */
-  grid-template-columns: 1.6em max-content minmax(calc(8ch + 0.64em), max-content) 4.5em max-content max-content 1fr;
+     included), so BEAM and BUILD do not jump sideways when the widest number
+     changes (a jettison); the names are fixed words. BUILD: mark, label,
+     price, status. */
+  grid-template-columns: 1.6em max-content minmax(calc(8ch + 0.64em), max-content) 4.5em 1.2em max-content max-content 1fr;
   column-gap: 14px; row-gap: 6px;
   font-size: 11px; letter-spacing: 0.08em;
   align-items: baseline;
@@ -536,7 +895,14 @@ const CSS = /* css */ `
 }
 .os-rs-col-hold { grid-column: 1 / 4; }
 .os-rs-col-beam { grid-column: 4; text-align: center; }
-.os-rs-col-uses { grid-column: 5 / 8; }
+.os-rs-col-build { grid-column: 5 / 9; }
+.os-rs-col.is-active { color: var(--amber); border-bottom-color: rgba(255,180,84,0.45); }
+/* [v5] PARTS: a sub-heading under the four hold lines, then one line per part. */
+.os-rs-box { display: contents; }
+/* No taller than a line: the BUILD row beside it keeps the rhythm. */
+.os-rs-col-parts { grid-column: 1 / 4; padding-bottom: 2px; line-height: 11px; align-self: end; }
+.os-rs-part { grid-column: 2 / 4; color: #a7b0b5; white-space: nowrap; }
+.os-rs-part.is-selected { color: var(--amber); text-shadow: 0 0 6px rgba(255,180,84,0.35); }
 .os-rs-line { display: contents; color: #a7b0b5; }
 .os-rs-line > * { white-space: nowrap; }
 .os-rs-mark { grid-column: 1; color: var(--amber); }
@@ -546,11 +912,17 @@ const CSS = /* css */ `
 .os-rs-line.is-empty { color: #6a727a; }
 .os-rs-line.is-selected { color: var(--amber); }
 .os-rs-line.is-selected .os-rs-name, .os-rs-line.is-selected .os-rs-kg { text-shadow: 0 0 6px rgba(255,180,84,0.35); }
-.os-rs-use-label { grid-column: 5; color: #7d858d; letter-spacing: 0.18em; white-space: nowrap; }
-.os-rs-use-cost { grid-column: 6; color: #a7b0b5; white-space: nowrap; }
-.os-rs-use-status { grid-column: 7; color: #7d858d; }
+.os-rs-use-mark { grid-column: 5; color: var(--amber); }
+.os-rs-use-label { grid-column: 6; color: #7d858d; letter-spacing: 0.18em; white-space: nowrap; }
+.os-rs-use-cost { grid-column: 7; color: #a7b0b5; white-space: nowrap; }
+.os-rs-use-status { grid-column: 8; color: #7d858d; white-space: nowrap; }
+.os-rs-use-label.is-selected { color: var(--amber); text-shadow: 0 0 6px rgba(255,180,84,0.35); }
+.os-rs-use-cost.is-selected { color: #cfd8dc; }
 .os-rs-use-status[data-tone="ready"] { color: var(--amber); }
 .os-rs-use-status[data-tone="running"] { color: var(--amber-hi); text-shadow: 0 0 6px rgba(255,180,84,0.4); }
+/* [v5] The printer lines, above the footer. Two spaces between the words are kept. */
+.os-rs-printers { margin-top: 16px; display: grid; row-gap: 4px; }
+.os-rs-printer { color: var(--amber); font-size: 11px; letter-spacing: 0.12em; white-space: pre; }
 .os-rs-foot {
   margin-top: 20px; padding-top: 12px; border-top: 1px solid rgba(120,101,74,0.3);
   color: #8a9298; font-size: 10px; letter-spacing: 0.08em;

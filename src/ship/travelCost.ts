@@ -8,7 +8,7 @@
 
 import { bus } from '@/core/EventBus';
 import { AU } from '@/gen/types';
-import type { Propellant } from './propellant';
+import { PRICE_REFERENCE_KG, type Propellant } from './propellant';
 import { applyBeacon, applyCannibalize } from './emergency';
 
 export type PropellantAction =
@@ -120,11 +120,13 @@ function apply(p: Propellant, a: PropellantAction): ActionResult {
     case 'spool-refund':
       return refund(p, a.kg);
     case 'cruise-spool':
-      return payAll(p, cruiseSpoolKg(p.baseCapacityKg)); // R17: prices are fractions of BASE capacity
+      // R17 / [v5] DESIGN-1 §5.2: prices are fractions of the fixed reference,
+      // not of this tank — a bigger tank gives more jumps, not dearer ones.
+      return payAll(p, cruiseSpoolKg(PRICE_REFERENCE_KG));
     case 'jump':
-      return payAll(p, jumpPropellantFraction(a.distanceLy) * p.baseCapacityKg);
+      return payAll(p, jumpPropellantFraction(a.distanceLy) * PRICE_REFERENCE_KG);
     case 'cruise-leg': {
-      const bill = cruiseLegKg(a.distanceKm, p.baseCapacityKg);
+      const bill = cruiseLegKg(a.distanceKm, PRICE_REFERENCE_KG);
       if (bill <= 0) return { ok: true, kg: 0 };
       const taken = p.consume(bill);
       return taken < bill ? { ok: false, kg: taken, reason: 'nothing-left' } : { ok: true, kg: taken };
@@ -144,11 +146,11 @@ export interface JumpPropellantRow {
 
 /**
  * The chart's PROPELLANT row for a jump of `distanceLy`. The price is kg of
- * BASE capacity (R17); it is SHOWN as a share of the CURRENT tank, the unit of
+ * the fixed reference (R17, [v5] PRICE_REFERENCE_KG); it is SHOWN as a share of the CURRENT tank, the unit of
  * the HUD's tank %, so the two numbers compare directly after a cannibalization.
  */
 export function jumpPropellantRow(p: Propellant, distanceLy: number): JumpPropellantRow {
-  const kg = jumpPropellantFraction(distanceLy) * p.baseCapacityKg;
+  const kg = jumpPropellantFraction(distanceLy) * PRICE_REFERENCE_KG;
   const affordable = canAfford(p, kg);
   const cap = p.capacityKg;
   const shown = cap > 0 ? Math.round((kg / cap) * 100) : 0;

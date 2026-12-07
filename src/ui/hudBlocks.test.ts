@@ -59,12 +59,12 @@ function hudBlocks(base: BaseMode): HudBlocks {
 
 describe('I-1 (R11): which HUD blocks show over which mode', () => {
   it('Given the resources screen open, Then the CARGO block and the action rows are hidden, and the log is shown', () => {
-    expect(hudBlocks('resources')).toEqual({ cargo: false, actions: false, log: true });
+    expect(hudBlocks('resources')).toEqual({ cargo: false, actions: false, deltaV: false, log: true });
   });
 
   for (const base of ['flight', 'map', 'review'] as const) {
     it(`Given ${base}, Then the CARGO block, the action rows and the log all show, as before (the HUD's own visibility is ReviewGuard's)`, () => {
-      expect(hudBlocks(base)).toEqual({ cargo: true, actions: true, log: true });
+      expect(hudBlocks(base)).toEqual({ cargo: true, actions: true, deltaV: true, log: true });
     });
   }
 

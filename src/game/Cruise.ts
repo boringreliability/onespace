@@ -62,10 +62,11 @@ import { steerToward } from '@/ship/cruiseSteer';
 import type { Universe } from '@/game/Universe';
 import { shotOwnsScene } from '@/game/Shots';
 import { SOLAR_RADIUS } from '@/gen/types';
-import { FIELD_RADIUS_KM } from '@/gen/belt';
+import { FIELD_RADIUS_KM, type Resource } from '@/gen/belt';
 import type { Belt } from '@/game/Belt';
 import { beltFieldName, beltTargetName } from '@/game/Belt';
 import { announceAction, applyAction, canAfford, cruiseSpoolKg } from '@/ship/travelCost'; // [v4-fuel]
+import { PRICE_REFERENCE_KG } from '@/ship/propellant'; // [v5] prices follow the reference, not the tank
 
 /** [v4-fuel] A long cruise leg is announced (`propellant:action`) at most this often, s. */
 const LEG_ANNOUNCE_S = 1;
@@ -129,6 +130,12 @@ export interface CruiseOptions {
    * in the system) a field target is ignored, exactly as before.
    */
   readonly belt?: Pick<Belt, 'fieldWorld' | 'fieldVelocity' | 'firstRockTarget'> | null;
+  /**
+   * [v5] plan 1 task 9: what the beam is set to, read at a field arrival so
+   * the first rock is one rich in it. Late bound (Mining is built after
+   * Cruise). Without it the first rock is the nearest ice-rich one.
+   */
+  readonly beam?: () => Resource;
 }
 
 /**
@@ -157,6 +164,7 @@ export class Cruise implements GameModule {
   readonly drive = new CruiseDrive();
   private readonly universe: CruiseWorld;
   private readonly belt: Pick<Belt, 'fieldWorld' | 'fieldVelocity' | 'firstRockTarget'> | null;
+  private readonly beam: (() => Resource) | null;
   /**
    * [v4-mining] A locked belt field, as the drive sees a target: a body of
    * radius FIELD_RADIUS_KM with no SOI. One object, reused (no allocation per
@@ -273,6 +281,7 @@ export class Cruise implements GameModule {
   constructor(opts: CruiseOptions) {
     this.universe = opts.universe;
     this.belt = opts.belt ?? null;
+    this.beam = opts.beam ?? null;
   }
 
   init(): void {
@@ -497,7 +506,7 @@ export class Cruise implements GameModule {
         if (!leg.ok || this.legAge >= LEG_ANNOUNCE_S) this.flushLeg();
       }
       // Refuse to spool what cannot be paid for.
-      if (this.wanted && this.drive.phase === 'idle' && !canAfford(tank, cruiseSpoolKg(tank.baseCapacityKg))) {
+      if (this.wanted && this.drive.phase === 'idle' && !canAfford(tank, cruiseSpoolKg(PRICE_REFERENCE_KG))) {
         this.wanted = false;
         if (ctx.elapsed - this.refusedAt > 3) {
           this.refusedAt = ctx.elapsed;
@@ -618,8 +627,9 @@ export class Cruise implements GameModule {
       this.dropPlaneSet = false;
       this.heldLever = ctx.input.axes.throttle;
       bus.emit('log', { text: `ORBIT — ${toward!.spec.name.toUpperCase()}`, tone: 'good' });
-      // The first rock is ready: the nearest ice-rich one, else the nearest.
-      const rock = this.belt!.firstRockTarget(toward!.spec.id, flight.worldPosition);
+      // The first rock is ready: the nearest one rich in what the beam is set
+      // to (ice without a beam), else the nearest.
+      const rock = this.belt!.firstRockTarget(toward!.spec.id, flight.worldPosition, undefined, this.beam?.() ?? 'ice');
       if (rock !== null) bus.emit('target:changed', { id: rock, name: beltTargetName(rock) });
     } else if (wasEngaged && !this.drive.engaged) {
       // The handover. In orbit if there is anything to orbit, else the

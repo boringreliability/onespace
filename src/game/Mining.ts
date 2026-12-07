@@ -108,6 +108,8 @@ export interface MiningWorld {
     readonly forward?: Vec3;
   };
   readonly shipParent: { readonly worldVelocity: Vec3 } | null;
+  /** [v5] The ship's fit: the extraction accrues at its rate, read every frame. Absent: MINE_RATE_KG_S. */
+  readonly ship?: { readonly stats: { readonly mineRateKgS: number } };
 }
 
 export interface MiningOptions {
@@ -514,7 +516,7 @@ export class Mining implements GameModule {
       this.endExtraction(end);
       return;
     }
-    accrue(e, simSeconds);
+    accrue(e, simSeconds, this.opts.universe.ship?.stats.mineRateKgS);
     const { belt, worldState } = this.opts;
     const id = e.asteroidId;
     const r = e.resource;

@@ -138,3 +138,96 @@ describe('M-3: the HUD always names the beam the ship actually has (plan 6 task 
     expect(bad).toEqual([]);
   });
 });
+
+// =============================================================================
+// v5 sub-plan 1, Task 8 (phase A) — the HUD's PRINT rows (DESIGN-1 §5.7).
+//
+// ActionFeedOptions gains `printer: { slots(): readonly PrinterView[] }`, and
+// the feed calls `hud.setPrintRows(printRows(printer.slots()))` every frame,
+// beside setActions (still the three MINE / REFINE / REPAIR rows). The text of
+// a PRINT row is `printStatusText` of the same slot the screen's printer line
+// reads (one source, DESIGN-6 §7.1). The options and the HUD's new method are
+// reached through casts, so typecheck stays clean before they exist.
+// =============================================================================
+
+import type { PrinterView } from './Printer';
+import { printStatusText, type PrintRow } from '@/ui/printRows';
+import { resourcesView } from '@/ui/resourcesState';
+
+describe('ActionFeed — the PRINT rows (plan 1, Task 8)', () => {
+  const view = (slot: number, recipe: PrinterView['recipe'], progress: number, waiting = false): PrinterView => ({ slot, recipe, progress, waiting });
+
+  function printFeed(slots: { value: readonly PrinterView[] }) {
+    const actions: string[][] = [];
+    const prints: PrintRow[][] = [];
+    const mining = { status: (_k: MiningKind): ActionState => READY, speedOk: true, beamResource: 'ice' as Resource };
+    const hud = {
+      setActions: (rows: readonly [ActionRow, ActionRow, ActionRow]) => actions.push(rows.map((r) => r.text)),
+      setSpeedOk: () => undefined,
+      // Copied: the rows may be reused by the next frame.
+      setPrintRows: (rows: readonly PrintRow[]) => prints.push(rows.map((r) => ({ ...r }))),
+    };
+    const printer = { slots: () => slots.value };
+    const f = new ActionFeed({ hud, mining, targeting: { targetId: null }, printer } as unknown as ActionFeedOptions);
+    return { f, actions, prints };
+  }
+
+  it('Given one printer running a FRAME at 62.9 %, When the feed updates, Then the HUD gets one PRINT row: FRAME  62 %, its bar at the progress', () => {
+    const { f, prints } = printFeed({ value: [view(0, 'frame', 0.629)] });
+    f.update();
+    expect(prints).toHaveLength(1);
+    expect(prints[0]).toHaveLength(1);
+    expect(prints[0]![0]!.label).toBe('PRINT');
+    expect(prints[0]![0]!.text).toBe('FRAME  62 %');
+    expect(prints[0]![0]!.fill).toBeCloseTo(0.629, 6);
+  });
+
+  it('Given two printers (a COIL waiting, one idle), When the feed updates, Then two PRINT rows: COIL  HOLD FULL without a bar, and an idle row with no text and no bar', () => {
+    const { f, prints } = printFeed({ value: [view(0, 'coil', 1, true), view(1, null, 0)] });
+    f.update();
+    expect(prints[0]!.map((r) => r.text)).toEqual(['COIL  HOLD FULL', '']);
+    expect(prints[0]!.map((r) => r.fill)).toEqual([null, null]);
+  });
+
+  it('Given the slots, Then each PRINT row says printStatusText of that slot — the words the screen\'s printer line uses for it', () => {
+    const slots = [view(0, 'frame', 0.5), view(1, 'circuit', 1, true)];
+    const { f, prints } = printFeed({ value: slots });
+    f.update();
+    const lines = resourcesView({
+      cargo: { ice: 0, rare: 0, metal: 0, silicate: 0 },
+      capacityKg: 8_000,
+      selected: 'ice',
+      beam: 'ice',
+      refine: READY,
+      repair: READY,
+      printers: slots,
+    }).printers;
+    prints[0]!.forEach((row, i) => {
+      expect(row.text).toBe(printStatusText(slots[i]!));
+      expect(lines[i]).toBe(`PRINTER ${i + 1}  ${row.text || 'IDLE'}`);
+    });
+  });
+
+  it('Given a build that moves on, When the feed updates on two frames, Then each frame hands the HUD the slots as they are then (read every frame)', () => {
+    const slots: { value: readonly PrinterView[] } = { value: [view(0, 'frame', 0.1)] };
+    const { f, prints } = printFeed(slots);
+    f.update();
+    slots.value = [view(0, 'frame', 0.2)];
+    f.update();
+    expect(prints.map((rows) => rows[0]!.text)).toEqual(['FRAME  10 %', 'FRAME  20 %']);
+  });
+
+  it('Given a printer, When the feed updates, Then setActions still gets exactly the three action rows', () => {
+    const { f, actions } = printFeed({ value: [view(0, 'frame', 0.3)] });
+    f.update();
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toHaveLength(3);
+  });
+
+  it('Given registry.ts, Then the ActionFeed is built with the printer', () => {
+    const src = readFileSync(fileURLToPath(new URL('./registry.ts', import.meta.url)), 'utf8');
+    const at = src.indexOf('new ActionFeed(');
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(src.slice(at, src.indexOf(')', at) + 1)).toMatch(/\bprinter\b/);
+  });
+});

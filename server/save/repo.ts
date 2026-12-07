@@ -13,7 +13,7 @@
 
 import type { Sql, TransactionSql } from 'postgres';
 
-import { resolveSameGame, shipDigest, type ShipDigest } from '../../src/save/conflict';
+import { readDigest, resolveSameGame, shipDigest, type ShipDigest } from '../../src/save/conflict';
 import { migrate } from '../../src/save/migrate';
 import type { Save } from '../../src/save/schema';
 
@@ -208,10 +208,13 @@ export async function resolveSave(
       let baseDigest: ShipDigest = shipDigest(unchosen);
       // A base only counts for the head's own game.
       if (base && base.saveId === head.save_id) {
-        const rows = await tx<{ digest: ShipDigest }[]>`
+        const rows = await tx<{ digest: unknown }[]>`
           select digest from save_revisions
           where user_id = ${userId} and save_id = ${base.saveId} and revision = ${base.revision}`;
-        if (rows[0]) baseDigest = rows[0].digest;
+        // [v5] Through the whitelist: a row from before format 3 has no buildSpentKg
+        // (zeros); a corrupt digest is no base, as when no row is found.
+        const read = rows[0] ? readDigest(rows[0].digest) : null;
+        if (read) baseDigest = read;
       }
       const resolved = resolveSameGame(chosen, unchosen, baseDigest);
       await storeHead(tx, userId, deviceId, resolved, key);

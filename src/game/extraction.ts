@@ -8,9 +8,10 @@
 
 import type { Resource } from '@/gen/belt';
 import { MINE_MIN_KG, REFUSAL_LOG, formatKg, minedLog } from '@/game/miningRules';
+import { BASE_MINE_RATE_KG_S } from '@/ship/shipStats';
 
-/** Kilograms mined per sim second. */
-export const MINE_RATE_KG_S = 150;
+/** Kilograms mined per sim second by the standard ship (the fit adds to it: shipStats). */
+export const MINE_RATE_KG_S = BASE_MINE_RATE_KG_S;
 /** Most one bite takes, kg. */
 export const MINE_BITE_KG = 250;
 
@@ -27,9 +28,14 @@ export function startExtraction(asteroidId: string, resource: Resource): Extract
   return { asteroidId, resource, minedKg: 0, carryKg: 0 };
 }
 
-/** Negative, NaN or infinite time counts as 0. */
-export function accrue(e: Extraction, simSeconds: number): void {
-  if (Number.isFinite(simSeconds) && simSeconds > 0) e.carryKg += MINE_RATE_KG_S * simSeconds;
+/**
+ * Accrue `simSeconds` at `rateKgS` (the ship's rate; the standard one when
+ * omitted). Negative, NaN or infinite time counts as 0; a rate that is not
+ * finite and >= 0 accrues nothing.
+ */
+export function accrue(e: Extraction, simSeconds: number, rateKgS: number = MINE_RATE_KG_S): void {
+  if (!(Number.isFinite(rateKgS) && rateKgS >= 0)) return;
+  if (Number.isFinite(simSeconds) && simSeconds > 0) e.carryKg += rateKgS * simSeconds;
 }
 
 /** Size of the next bite: min(MINE_BITE_KG, room, rest); under MINE_MIN_KG there is none. */

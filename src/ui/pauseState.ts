@@ -10,6 +10,7 @@
 import type { SyncStatus } from '@/net/SyncClient';
 import { EMERGENCY_KEYS, MINING_KEYS, RESOURCES_KEY } from '@/core/Input';
 import { FORMATION_KEY } from '@/ship/formation';
+import { NO_JUMP_DRIVE_TEXT } from '@/game/jumpGate';
 import { signedInText, type AccountView } from './accountMenu';
 
 /** A keydown this soon after the pause opened is the same Esc, not a second one. */
@@ -95,8 +96,16 @@ function keyLabel(code: string): string {
   return code.replace(/^Key/, '').replace(/^Digit/, '');
 }
 
-/** The sheet's key lines, `[key, what it does]`; omitted `keys` = the game's own map. */
-export function pauseControls(keys: PauseKeyMap = GAME_KEYS): ReadonlyArray<readonly [string, string]> {
+/**
+ * The sheet's key lines, `[key, what it does]`; omitted `keys` = the game's own
+ * map. [v5] plan 1 task 9: a `ship` without a jump drive gets a J line that
+ * does not promise the jump (what the jump gate says); omitted `ship` = as with
+ * a drive.
+ */
+export function pauseControls(
+  keys: PauseKeyMap = GAME_KEYS,
+  ship?: { readonly hasJumpDrive: boolean },
+): ReadonlyArray<readonly [string, string]> {
   const { mining, emergency } = keys;
   return [
     ['MOUSE · ARROWS', 'PITCH AND YAW'],
@@ -111,7 +120,7 @@ export function pauseControls(keys: PauseKeyMap = GAME_KEYS): ReadonlyArray<read
     ['G', 'CRUISE'],
     ['T', 'SCAN'],
     ['M', 'CHART (WHEEL OUT FOR THE GALAXY)'],
-    ['J', 'JUMP TO THE CHARTED SYSTEM'],
+    ['J', ship && !ship.hasJumpDrive ? NO_JUMP_DRIVE_TEXT : 'JUMP TO THE CHARTED SYSTEM'],
     ['C', 'CODEX'],
     ['V', 'CAMERA'],
     ['F2', 'SCREENSHOT'],
@@ -123,8 +132,8 @@ export function pauseControls(keys: PauseKeyMap = GAME_KEYS): ReadonlyArray<read
     [keyLabel(mining.mine), 'MINE (AGAIN TO STOP)'],
     [keyLabel(mining.refine), 'REFINE ICE TO PROPELLANT'],
     [keyLabel(mining.repair), 'REPAIR THE TANK'],
-    // [v4-resources] plan 6: the hold, the beam's choice and jettison (DESIGN-6 §7.5).
-    [keyLabel(keys.resources ?? RESOURCES_KEY), 'RESOURCES — HOLD, BEAM, JETTISON'],
+    // [v4-resources] plan 6: the hold, the beam's choice and jettison (DESIGN-6 §7.5); [v5] plan 1: BUILD.
+    [keyLabel(keys.resources ?? RESOURCES_KEY), 'RESOURCES — HOLD, BEAM, BUILD, JETTISON'],
     // [v4-fuel]
     [
       `${keyLabel(emergency.open)} · ${keyLabel(emergency.cannibalize)} / ${keyLabel(emergency.beacon)} / ${keyLabel(emergency.cannibalizeCargo)}`,

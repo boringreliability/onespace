@@ -33,7 +33,12 @@ export function createCargoReadout(): CargoReadout {
   };
 }
 
-/** Fill `out` from the hold: one line per resource > 0, hidden when empty or absent. Returns `out`. */
+/**
+ * Fill `out` from the hold: one line per resource > 0, hidden when empty or
+ * absent. Returns `out`. [v5] The total is the hold's own `totalKg`, so the
+ * parts weigh in (a part weighs its raw price, DESIGN-1 §5.4) though only the
+ * four resource lines are shown; a hold of parts only is shown.
+ */
 export function readCargo(cargo: Pick<Cargo, 'kg' | 'totalKg' | 'capacityKg'> | null, out: CargoReadout): CargoReadout {
   out.count = 0;
   if (!cargo) {
@@ -42,7 +47,6 @@ export function readCargo(cargo: Pick<Cargo, 'kg' | 'totalKg' | 'capacityKg'> | 
     out.capacityKg = 0;
     return out;
   }
-  let total = 0;
   for (let i = 0; i < CARGO_LINE_ORDER.length; i++) {
     const r = CARGO_LINE_ORDER[i]!;
     const kg = cargo.kg(r);
@@ -50,11 +54,11 @@ export function readCargo(cargo: Pick<Cargo, 'kg' | 'totalKg' | 'capacityKg'> | 
     out.resources[out.count] = r;
     out.kg[out.count] = kg;
     out.count++;
-    total += kg;
   }
+  const total = cargo.totalKg;
   out.totalKg = total;
   out.capacityKg = cargo.capacityKg;
-  out.visible = out.count > 0;
+  out.visible = out.count > 0 || total > 0;
   return out;
 }
 

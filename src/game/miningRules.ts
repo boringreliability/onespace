@@ -16,6 +16,7 @@
 
 import type { Resource } from '@/gen/belt';
 import { REPAIR_METAL_KG, REPAIR_SILICATE_KG, type CargoResult } from '@/ship/cargo';
+import { recipe } from '@/ship/recipes';
 
 /** Mining reach, km from the asteroid's SURFACE. */
 export const MINE_RANGE_KM = 0.5;
@@ -26,10 +27,10 @@ export const MINE_MAX_REL_KMS = 0.005;
  * "MINED · 0 KG". A rock with less of every resource is depleted.
  */
 export const MINE_MIN_KG = 0.5;
-/** One refine, sim seconds. */
-export const REFINE_ACTION_S = 8;
-/** One repair, sim seconds. */
-export const REPAIR_ACTION_S = 10;
+/** One refine, sim seconds (the recipe table's refine row). */
+export const REFINE_ACTION_S = recipe('refine').seconds;
+/** One repair, sim seconds (the recipe table's repair row). */
+export const REPAIR_ACTION_S = recipe('repair').seconds;
 
 /**
  * `'not-here'` (plan 6): the rock lacks the chosen resource. `mayMine` never

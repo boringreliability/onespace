@@ -29,8 +29,10 @@ import { effectiveThrottle, propellantTone, type PropellantTone } from '@/ui/pro
 import { cargoLineText, cargoTotalText, createCargoReadout, type CargoReadout } from '@/ui/cargoReadout'; // [v4-mining]
 import { actionRow, speedTone, type ActionRow } from '@/ui/actionRows'; // [v4-mining] plan 5; [v4-resources] actionRow: the beam-choice shot
 import type { HudBlocks } from '@/ui/hudBlocks'; // [v4-resources] plan 6 task 4 review fix (I-1)
+import { printRows, type PrintRow } from '@/ui/printRows'; // [v5] plan 1 task 8
 import { MINING_KEYS } from '@/core/Input';
 import type { Resource } from '@/gen/belt';
+import { DEFAULT_SHIP_STATS } from '@/ship/shipStats';
 import { createLadderFade, stepLadderFade } from '@/ui/ladderFade';
 import {
   TAPE_PX_PER_DECADE,
@@ -644,12 +646,25 @@ export class Hud implements GameModule {
   private readonly actFill: CssVar[] = [];
   private readonly actTone: string[] = [];
   private readonly actBar: boolean[] = [];
+  // [v5] plan 1 task 8: the PRINT rows under REPAIR, in the same box (so the
+  // resources sheet hides them with MINE / REFINE / REPAIR). Built once, two
+  // rows (the most printers a hull carries); setPrintRows writes text, tone,
+  // bar and whether the row is shown.
+  private readonly printEls: HTMLElement[] = [];
+  private readonly printText: TextSlot[] = [];
+  private readonly printFill: CssVar[] = [];
+  private readonly printTone: string[] = [];
+  private readonly printBar: boolean[] = [];
+  private readonly printOn: boolean[] = [];
   // [v4-resources] plan 6 task 4 review fix (I-1): the boxes hudBlocks() hides
   // behind the resources sheet (setBlocks), and what is on the glass now.
   private elActs!: HTMLElement;
   private elLog!: HTMLElement;
+  // [v5] plan 1 task 9: PROP's Δv row, hidden behind the sheet with CARGO.
+  private elPropDv!: HTMLElement;
   private blockCargo = true;
   private blockActions = true;
+  private blockDeltaV = true;
   private blockLog = true;
   // VEL's tone (setSpeedOk): ok while a targeted rock's speed allows mining.
   private elVel: HTMLElement | null = null;
@@ -922,6 +937,38 @@ export class Hud implements GameModule {
   }
 
   /**
+   * [v5] plan 1 task 8: the PRINT rows (ui/printRows.ts), one per printer
+   * slot, under REPAIR. A row past `rows.length` is hidden; an idle printer
+   * (no text) shows its label alone; a running one its bar. Only what changed
+   * is written; no node is made. The rows are not kept.
+   */
+  setPrintRows(rows: readonly PrintRow[]): void {
+    for (let i = 0; i < this.printEls.length; i++) {
+      const row = this.printEls[i]!;
+      const r = rows[i];
+      const on = r !== undefined;
+      if (on !== this.printOn[i]) {
+        this.printOn[i] = on;
+        row.classList.toggle('os-void', !on);
+      }
+      if (!r) continue;
+      this.printText[i]!.set(r.text);
+      const bar = r.fill !== null;
+      // Running: its bar, brightest; a part waiting (HOLD FULL): blocked; idle: the label alone, dim.
+      const tone = bar ? 'running' : r.text !== '' ? 'blocked' : 'idle';
+      if (tone !== this.printTone[i]) {
+        this.printTone[i] = tone;
+        row.dataset.tone = tone;
+      }
+      if (bar !== this.printBar[i]) {
+        this.printBar[i] = bar;
+        row.classList.toggle('os-act-bar', bar);
+      }
+      if (bar) this.printFill[i]!.set(r.fill!);
+    }
+  }
+
+  /**
    * [v4-mining] plan 5: VEL's tone. true: a rock is targeted and the speed
    * relative to it is within the mining limit; false: too fast; null: no rock.
    */
@@ -1007,6 +1054,10 @@ export class Hud implements GameModule {
     if (b.actions !== this.blockActions) {
       this.blockActions = b.actions;
       this.elActs.classList.toggle('os-behind', !b.actions);
+    }
+    if (b.deltaV !== this.blockDeltaV) {
+      this.blockDeltaV = b.deltaV;
+      this.elPropDv.classList.toggle('os-behind', !b.deltaV);
     }
     if (b.log !== this.blockLog) {
       this.blockLog = b.log;
@@ -1626,6 +1677,7 @@ export class Hud implements GameModule {
     const bar = el('div', 'os-prop-track', prop);
     this.vPropFill = new CssVar(el('i', 'os-prop-fill', bar), '--fill', 0.002, 3);
     const dvRow = el('div', 'os-prop-dv', prop);
+    this.elPropDv = dvRow;
     el('span', 'os-label', dvRow, 'Δv');
     this.tPropDv = new TextSlot(el('span', 'os-num', dvRow));
     el('span', 'os-unit', dvRow, 'km/s');
@@ -1653,6 +1705,21 @@ export class Hud implements GameModule {
       this.actEls.push(row);
       this.actTone.push('blocked');
       this.actBar.push(false);
+    }
+    // [v5] plan 1 task 8: the PRINT rows, hidden until setPrintRows shows them.
+    // No key: the cap keeps its place (hidden), so the text column lines up.
+    for (let i = 0; i < 2; i++) {
+      const row = el('div', 'os-act os-act-print os-void', acts);
+      row.dataset.tone = 'idle';
+      el('span', 'os-act-label', row, 'print');
+      el('span', 'os-act-key os-act-nokey', row, '·');
+      const track = el('span', 'os-act-track', row);
+      this.printFill.push(new CssVar(el('i', 'os-act-fill', track), '--fill', 0.002, 3));
+      this.printText.push(new TextSlot(el('span', 'os-act-text', row)));
+      this.printEls.push(row);
+      this.printTone.push('idle');
+      this.printBar.push(false);
+      this.printOn.push(false);
     }
     // v3: the G meter lives here now, off the hull and the plume it used to
     // sit on in the middle of the frame.
@@ -2163,7 +2230,7 @@ function registerActionShots(hud: Hud): void {
   const fillHold = (kg: readonly [number, number, number, number]): void => {
     cargo.count = 0;
     cargo.totalKg = 0;
-    cargo.capacityKg = 8000;
+    cargo.capacityKg = DEFAULT_SHIP_STATS.cargoCapacityKg;
     const order: readonly Resource[] = ['ice', 'metal', 'silicate', 'rare'];
     for (let i = 0; i < 4; i++) {
       if (!(kg[i]! > 0)) continue;
@@ -2262,6 +2329,33 @@ function registerActionShots(hud: Hud): void {
     row('REFINE', 'U', 'ready', '▸ READY'),
     row('REPAIR', 'N', 'blocked', 'TANK UNDAMAGED'),
   ];
+  // [v5] plan 1 task 8: two printers — a FRAME at 62 % with its bar, a COIL
+  // done and waiting in a full hold (HOLD FULL, no bar). The words are
+  // printRows' own (printStatusText), as the live feed hands them.
+  const printing = printRows([
+    { slot: 0, recipe: 'frame', progress: 0.625, waiting: false },
+    { slot: 1, recipe: 'coil', progress: 1, waiting: true },
+  ]);
+  const printIdle = printRows([{ slot: 0, recipe: null, progress: 0, waiting: false }]);
+  const atRest: readonly [ActionRow, ActionRow, ActionRow] = [
+    actionRow('mine', ready, 'ice'),
+    row('REFINE', 'U', 'ready', '▸ READY'),
+    row('REPAIR', 'N', 'blocked', 'TANK UNDAMAGED'),
+  ];
+  registerShot({
+    name: 'hud-printing',
+    description:
+      'The flight HUD’s action block with two PRINT rows under REPAIR: PRINT FRAME  62 % with its bar (running), PRINT COIL  HOLD FULL without one (a part done, waiting for room in a full hold). The PRINT rows have no key. Judge at 1280×700 with a full hold and a full log: the block must not touch the log or be clipped.',
+    apply(ctx) {
+      stage(ctx, [5000, 1000, 1750, 250], atRest, null);
+      hud.setPrintRows(printing);
+    },
+    teardown() {
+      teardown();
+      hud.setPrintRows(printIdle);
+    },
+  });
+
   registerShot({
     name: 'hud-beam-choice',
     description:
@@ -2584,6 +2678,13 @@ const CSS = /* css */ `
 .os-hud .os-act[data-tone='running'] { color: var(--os-amber-hi); text-shadow: var(--os-glow); }
 .os-hud .os-act[data-tone='running'] .os-act-label { color: var(--os-amber); }
 .os-hud .os-act[data-tone='running'] .os-act-key { border-color: var(--os-amber); }
+/* [v5] plan 1 task 8: the PRINT rows. No key of their own (the cap keeps its
+   place, unseen); hidden past the printers there are; idle is the label alone. */
+.os-hud .os-act.os-void { display: none; }
+.os-hud .os-act-key.os-act-nokey { visibility: hidden; }
+/* FRAME  62 %: the two spaces of printStatusText are kept (the screen's printer lines keep them too). */
+.os-hud .os-act-print .os-act-text { white-space: pre; }
+.os-hud .os-act[data-tone='idle'] .os-act-label { opacity: 0.5; }
 /* VEL while a targeted rock is slow enough to mine: the box lights up. */
 .os-hud .os-vel[data-tone='ok'] .os-gauge-box { border-color: var(--os-amber); box-shadow: 0 0 18px rgba(0, 0, 0, 0.55), inset 0 0 8px rgba(255, 180, 84, 0.28); }
 .os-hud .os-vel[data-tone='ok'] .os-num { color: var(--os-amber-hi); }

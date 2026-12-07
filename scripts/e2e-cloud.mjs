@@ -5,7 +5,9 @@
  * one origin) against a throwaway Postgres database, then drives the game in
  * headless Chromium with its real keys: Tab, G (cruise to a belt field), L
  * (autopilot to the rock), B (mine), U (refine), Esc + SAVE (pause sheet), the
- * title's Enter, and the conflict screen's ← → Enter.
+ * title's Enter, and the conflict screen's ← → Enter; and (v5 plan 1 Task 10)
+ * J, the resources screen's → ↑ ↓ Enter to build a FRAME, and M with the
+ * galactic chart's arrows.
  *
  * What it reads, it reads through what the game already exposes for the
  * review harness: `window.__osReady` and `window.oneSpace` (the Engine, whose
@@ -31,7 +33,7 @@
 import { chromium } from 'playwright';
 import postgres from 'postgres';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -62,7 +64,16 @@ const TXT = {
   notInvited: 'NOT INVITED — PLAYING AS GUEST',
   signInFailed: 'SIGN-IN FAILED — PLAYING AS GUEST',
   deleteAccount: 'DELETE ACCOUNT',
+  // v5 plan 1 Task 10 (src/game/jumpGate.ts, src/game/jumpPayment.ts, src/game/Printer.ts, src/ui/resourcesState.ts).
+  noJumpDrive: 'NO JUMP DRIVE',
+  jumpAuthorised: 'JUMP AUTHORISED',
+  builtFrame: 'BUILT · FRAME',
+  printerFrame: 'PRINTER 1  FRAME',
+  partsHeading: 'PARTS',
+  frameHeld: 'FRAME 1',
 };
+/** The FRAME's price (src/ship/recipes.ts): 400 kg metal. */
+const FRAME_METAL_KG = 400;
 const signedIn = (name) => `SIGNED IN AS ${name}`;
 
 const PILOT = 'e2e-pilot';
@@ -334,6 +345,8 @@ async function state(page) {
     const target = e.get('targeting').targetId;
     return {
       iceKg: target?.startsWith('ast:') ? e.get('belt').remainingKg(target, 'ice') : 0,
+      // v5 plan 1 Task 10: the metal left in the targeted rock (the FRAME is paid in metal).
+      metalKg: target?.startsWith('ast:') ? e.get('belt').remainingKg(target, 'metal') : 0,
       system: u.system?.name ?? null,
       tankKg: u.flight.propellant ? u.flight.propellant.massKg : null,
       target: e.get('targeting').targetId,
@@ -531,6 +544,139 @@ async function resourcesScreen(page, note) {
   return { ice: s2.hold.ice, beam: s2.beam };
 }
 
+/** A log line that starts with `prefix` (JUMP AUTHORISED — <name>); resolves with it. */
+async function waitLogStarting(page, prefix, timeout = 30_000) {
+  const h = await page.waitForFunction((p) => (window.__e2eLog ?? []).find((l) => l.startsWith(p)) ?? false, prefix, { timeout });
+  return h.jsonValue();
+}
+
+/** Tab until a rock with at least `minKg` metal is targeted; park at it with L unless it is already in range. */
+async function targetMetalRock(page, note, minKg) {
+  const good = (x) => x.target?.startsWith('ast:') && x.metalKg >= minKg;
+  let s = await state(page);
+  let firstGood = null;
+  for (let i = 0; i < 40 && !(good(s) && s.inRange); i++) {
+    if (good(s) && !s.inRange) break; // a metal rock is targeted: fly to it
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(250);
+    s = await state(page);
+    if (good(s) && firstGood === null) firstGood = s.target;
+    if (i > 0 && s.target === firstGood && !s.inRange) break; // went round once
+  }
+  assert(good(s), `no rock with ${minKg} kg metal to target (last ${JSON.stringify(s)})`);
+  if (!s.inRange) await parkAtRock(page, note);
+  else note(`targeted ${s.target} in range (${s.metalKg.toFixed(0)} kg metal left)`);
+  return s;
+}
+
+/** With the beam on METAL: B until at least `minKg` metal is in the hold, then B to stop (mineMore's race handling). */
+async function mineMetal(page, note, minKg) {
+  const metal0 = (await state(page)).hold?.metal ?? 0;
+  await page.keyboard.press('KeyB');
+  await waitState(page, (x) => x.mineKind === 'running', 'the extraction to start', 5_000);
+  await waitState(page, (x) => x.mineKind !== 'running' || (x.hold?.metal ?? 0) - metal0 >= minKg, `${minKg} kg metal to be mined`, 30_000);
+  if ((await state(page)).mineKind === 'running') await page.keyboard.press('KeyB');
+  await waitState(page, (x) => x.mineKind !== 'running', 'the extraction to end', 10_000);
+  await page.waitForTimeout(1_000);
+  if ((await state(page)).mineKind === 'running') {
+    await page.keyboard.press('KeyB');
+    await waitState(page, (x) => x.mineKind !== 'running', 'the extraction to end', 10_000);
+  }
+  const s = await state(page);
+  assert((s.hold?.metal ?? 0) - metal0 >= minKg, `mined ${kg((s.hold?.metal ?? 0) - metal0)} metal, < ${minKg} kg`);
+  note(`mined metal: hold metal ${kg(metal0)} → ${kg(s.hold.metal)}`);
+  return s;
+}
+
+/** What the open resources screen shows of BUILD, PARTS and the printers. */
+const sheetBuild = (page) =>
+  page.evaluate(() => {
+    const head = document.querySelector('.os-res .os-rs-col-parts');
+    return {
+      labels: [...document.querySelectorAll('.os-res .os-rs-use-label')].map((e) => e.textContent ?? ''),
+      selected: document.querySelector('.os-res .os-rs-use-label.is-selected')?.textContent ?? null,
+      buildActive: document.querySelector('.os-res .os-rs-col-build')?.classList.contains('is-active') ?? false,
+      printers: [...document.querySelectorAll('.os-res .os-rs-printer')].map((e) => e.textContent ?? ''),
+      partsShown: !!head && head.textContent === 'PARTS' && head.parentElement?.style.display !== 'none',
+      parts: [...document.querySelectorAll('.os-res .os-rs-part')].map((e) => e.textContent ?? ''),
+    };
+  });
+
+/** On the open screen: → to BUILD, ↑ / ↓ until FRAME is marked. */
+async function markFrame(page) {
+  await page.keyboard.press('ArrowRight');
+  let b = await sheetBuild(page);
+  assert(b.buildActive, `→ did not move the mark to BUILD (${JSON.stringify(b)})`);
+  const at = b.labels.indexOf('FRAME');
+  assert(at >= 0, `BUILD has no FRAME row (rows ${b.labels.join(' | ')})`);
+  for (let i = 0; i < 20 && b.selected !== 'FRAME'; i++) {
+    const now = b.labels.indexOf(b.selected ?? '');
+    await page.keyboard.press(now >= 0 && now > at ? 'ArrowUp' : 'ArrowDown');
+    b = await sheetBuild(page);
+  }
+  assert(b.selected === 'FRAME', `could not mark FRAME in BUILD (marked ${b.selected})`);
+}
+
+/** Reload, CONTINUE, and back in flight. */
+async function reloadAndContinue(page) {
+  await reloadGame(page);
+  const t = await title(page);
+  assert(t.items[0] === TXT.continue, `after the reload the title offers ${t.items.join(' | ')}`);
+  await chooseTitle(page, TXT.continue);
+  await inFlight(page);
+}
+
+/**
+ * v5 plan 1 Task 10: with the beam on METAL, mine at least 400 kg metal; I, →,
+ * FRAME, Enter → PRINTER 1  FRAME; reload → the line is still there and the
+ * metal was taken once; BUILT · FRAME → FRAME 1 under PARTS; reload → again.
+ */
+async function buildFrame(page, note) {
+  await targetMetalRock(page, note, FRAME_METAL_KG + 100);
+  await mineMetal(page, note, FRAME_METAL_KG);
+
+  await openResources(page);
+  const metal0 = (await state(page)).hold.metal;
+  await markFrame(page);
+  await page.keyboard.press('Enter');
+  const started = await page
+    .waitForFunction((p) => [...document.querySelectorAll('.os-res .os-rs-printer')].some((e) => (e.textContent ?? '').startsWith(p)), TXT.printerFrame, { timeout: 3_000 })
+    .then(() => true)
+    .catch(() => false);
+  let b = await sheetBuild(page);
+  assert(started, `Enter on FRAME: no ${TXT.printerFrame} line (printers ${JSON.stringify(b.printers)}; log ${JSON.stringify(await page.evaluate(() => window.__e2eLog.slice(-4)))})`);
+  const metal1 = (await state(page)).hold.metal;
+  assert(Math.abs(metal0 - FRAME_METAL_KG - metal1) <= 0.5, `the hold's metal ${kg(metal0)} → ${kg(metal1)}, not down by ${FRAME_METAL_KG}`);
+  note(`I → FRAME Enter: ${b.printers.join(' / ')}; hold metal ${kg(metal0)} → ${kg(metal1)}`);
+  await closeResources(page);
+  // SaveGame writes the 'build' save on the first flight tick after the screen.
+  await page.waitForTimeout(1_500);
+
+  await reloadAndContinue(page);
+  await openResources(page);
+  b = await sheetBuild(page);
+  const metal2 = (await state(page)).hold.metal;
+  await closeResources(page);
+  assert(b.printers.some((p) => p.startsWith(TXT.printerFrame)), `after the reload the printer lines are ${JSON.stringify(b.printers)}, no ${TXT.printerFrame}`);
+  assert(Math.abs(metal2 - metal1) <= 0.5, `after the reload the hold has ${kg(metal2)} metal, not ${kg(metal1)} (the FRAME's metal taken ${metal2 < metal1 ? 'twice' : 'back'})`);
+  note(`reloaded + CONTINUE: ${b.printers.join(' / ')}; hold metal ${kg(metal2)} (taken once)`);
+
+  await waitLog(page, TXT.builtFrame, 120_000);
+  await openResources(page);
+  b = await sheetBuild(page);
+  await closeResources(page);
+  assert(b.partsShown && b.parts.includes(TXT.frameHeld), `after ${TXT.builtFrame}: PARTS shown ${b.partsShown}, parts ${JSON.stringify(b.parts)}`);
+  note(`${TXT.builtFrame}; ${TXT.partsHeading}: ${b.parts.join(' / ')}; printers ${b.printers.join(' / ')}`);
+  await page.waitForTimeout(1_500);
+
+  await reloadAndContinue(page);
+  await openResources(page);
+  b = await sheetBuild(page);
+  await closeResources(page);
+  assert(b.partsShown && b.parts.includes(TXT.frameHeld), `after the second reload: PARTS shown ${b.partsShown}, parts ${JSON.stringify(b.parts)}`);
+  note(`reloaded + CONTINUE: ${TXT.partsHeading}: ${b.parts.join(' / ')}`);
+}
+
 async function openPause(page) {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector('.os-pause')?.classList.contains('is-live'), null, { timeout: 5_000 });
@@ -720,7 +866,7 @@ async function run() {
   const one = { ctx: null, page: null };
   const saved = {};
 
-  await step('1', 'test login → belt → mine ice → refine → the tank rises → resources screen: jettison, beam METAL → reload → still filled, same hold and beam', async (note) => {
+  await step('1', 'test login → J says NO JUMP DRIVE → belt → mine ice → refine → the tank rises → resources screen: jettison, beam METAL → mine metal, build a FRAME (reload mid-build and after) → reload → still filled, same hold and beam', async (note) => {
     Object.assign(one, await newPage('device-1'));
     const { page, ctx } = one;
     await gotoGame(page);
@@ -736,6 +882,10 @@ async function run() {
 
     await chooseTitle(page, TXT.undock);
     await inFlight(page);
+    // v5 plan 1 Task 10: a new game has no jump drive, and J says so.
+    await page.keyboard.press('KeyJ');
+    await waitLog(page, TXT.noJumpDrive, 5_000);
+    note(`J in a new game: ${TXT.noJumpDrive}`);
     await cruiseToBelt(page, note);
     await parkAtRock(page, note);
     const { before, after } = await mineAndRefine(page, note);
@@ -744,6 +894,8 @@ async function run() {
     // Plan 6: the refine used the ice; mine a round more, then the resources screen.
     await mineMore(page, note, 500);
     const res = await resourcesScreen(page, note);
+    // v5 plan 1 Task 10: the beam is on METAL; build a FRAME from it.
+    await buildFrame(page, note);
 
     const s = await pauseSave(page);
     note(`SAVED revision ${s.revision}, tank ${kg(s.tankKg)}`);
@@ -1019,6 +1171,84 @@ async function run() {
     },
     { requires: ['4'] },
   );
+
+  // ---------------------------------------------------------------- scenario 6
+  // v5 plan 1 Task 10: a v4 save (format 2) in storage before startup keeps its
+  // jump drive: CONTINUE, select a system on the chart, J → JUMP AUTHORISED.
+  await step('6', 'v2-golden.json in storage before startup → CONTINUE → select a system on the chart → J → JUMP AUTHORISED', async (note) => {
+    const golden = JSON.parse(readFileSync(resolve(ROOT, 'src/save/fixtures/v2-golden.json'), 'utf8'));
+    const { page } = await newPage('golden');
+    // The store is IndexedDB `onespace`, slot 'current' (src/save/idbStore.ts). It is
+    // written from a page of the same origin that is not the game, so the game's
+    // first start already finds it.
+    await page.goto(`${ORIGIN}/api/health`, { waitUntil: 'load' });
+    await page.evaluate(
+      (save) =>
+        new Promise((done, fail) => {
+          const r = indexedDB.open('onespace', 1);
+          r.onupgradeneeded = () => {
+            const db = r.result;
+            if (!db.objectStoreNames.contains('slots')) db.createObjectStore('slots');
+            if (!db.objectStoreNames.contains('corrupt')) db.createObjectStore('corrupt', { autoIncrement: true });
+          };
+          r.onerror = () => fail(r.error);
+          r.onsuccess = () => {
+            const db = r.result;
+            const tx = db.transaction('slots', 'readwrite');
+            tx.objectStore('slots').put(save, 'current');
+            tx.oncomplete = () => {
+              db.close();
+              done();
+            };
+            tx.onerror = () => fail(tx.error);
+          };
+        }),
+      golden,
+    );
+    note(`v2-golden.json (format ${golden.format}, ${golden.player.system.name}) put in IndexedDB before the game started`);
+
+    await gotoGame(page);
+    const t = await title(page);
+    assert(t.items[0] === TXT.continue, `with the v4 save stored the title offers ${t.items.join(' | ')}`);
+    await chooseTitle(page, TXT.continue);
+    await inFlight(page);
+    const s0 = await state(page);
+    assert(s0.system === golden.player.system.name, `CONTINUE put the ship in ${s0.system}, not ${golden.player.system.name}`);
+    note(`CONTINUE: ${s0.system}, tank ${kg(s0.tankKg)}`);
+
+    // M opens the local chart; its "wheel out" hands the screen to the galactic chart.
+    await page.keyboard.press('KeyM');
+    await page.waitForFunction(() => document.querySelector('.os-sysmap')?.classList.contains('is-live'), null, { timeout: 5_000 });
+    await page.locator('.os-sysmap .os-sm2-out').click();
+    await page.waitForFunction(() => document.querySelector('.os-starmap')?.classList.contains('is-live'), null, { timeout: 5_000 });
+    // Select with the arrows: the first system whose confirm panel shows a cost, not a refusal.
+    const confirm = () =>
+      page.evaluate(() => ({
+        on: document.querySelector('.os-starmap .os-sm-confirm')?.classList.contains('is-on') ?? false,
+        target: document.querySelector('.os-starmap .os-sm-confirm [data-v="target"]')?.textContent ?? null,
+        fuel: document.querySelector('.os-starmap .os-sm-confirm [data-v="fuel"]')?.textContent ?? null,
+      }));
+    let c = null;
+    for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(300);
+      c = await confirm();
+      if (c.on && c.target && c.target !== '--' && c.fuel && !/OUT OF RANGE|NO DRIVE/.test(c.fuel)) break;
+    }
+    assert(c?.on && !/OUT OF RANGE|NO DRIVE/.test(c.fuel ?? ''), `no system in reach selected on the chart (last ${JSON.stringify(c)})`);
+    note(`selected ${c.target} on the chart (cost ${c.fuel})`);
+
+    // M stows the galactic chart; the selection stays for J.
+    await page.keyboard.press('KeyM');
+    await page.waitForFunction(() => !document.querySelector('.os-starmap')?.classList.contains('is-live'), null, { timeout: 5_000 });
+    await page.waitForTimeout(500);
+    await page.keyboard.press('KeyJ');
+    const line = await waitLogStarting(page, TXT.jumpAuthorised, 10_000).catch(() => null);
+    assert(line, `J did not log ${TXT.jumpAuthorised} (last log ${JSON.stringify(await page.evaluate(() => window.__e2eLog.slice(-5)))})`);
+    assert(!(await logHas(page, TXT.noJumpDrive)), `the v4 save's ship said ${TXT.noJumpDrive}`);
+    note(`J: ${line}`);
+  });
+  await contexts.get('golden')?.close();
 
   await browser.close();
   browser = null;

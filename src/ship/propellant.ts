@@ -13,6 +13,13 @@ export const PROBE_DRY_MASS_KG = 2.0e5;
 export const EXHAUST_VELOCITY_KMS = 11_500;
 /** Fraction of the tank filled at the start. */
 export const START_FILL = 0.6;
+/**
+ * [v5] The fixed tank every price is a fraction of, kg: today's tank
+ * (DESIGN-1 §5.2). A bigger tank gives more jumps, not dearer ones.
+ */
+export const PRICE_REFERENCE_KG = PROBE_TANK_CAPACITY_KG;
+/** [v5] Propellant in the tank a new game opens with, kg. */
+export const OPENING_TANK_KG = PROBE_TANK_CAPACITY_KG * START_FILL;
 
 /** Finite and positive, else 0. NaN, negatives and ±Infinity all collapse to 0. */
 function clean(x: number): number {
@@ -25,14 +32,30 @@ export interface PropellantSnapshot {
 }
 
 export class Propellant {
-  readonly baseCapacityKg: number;
+  private baseKg: number;
   massKg: number;
   private lossFrac = 0;
 
   constructor(capacityKg: number, fill: number) {
-    this.baseCapacityKg = clean(capacityKg);
+    this.baseKg = clean(capacityKg);
     const f = Number.isFinite(fill) ? Math.min(1, Math.max(0, fill)) : 0;
-    this.massKg = this.baseCapacityKg * f;
+    this.massKg = this.baseKg * f;
+  }
+
+  /** The tank's size before damage, kg. Set by the ship's fit (setBaseCapacity). */
+  get baseCapacityKg(): number {
+    return this.baseKg;
+  }
+
+  /**
+   * [v5] Resize the tank. The loss fraction is kept and works on the new
+   * size; a tank fuller than the new capacity is clamped down at once. A size
+   * that is not finite and > 0 is ignored: the tank is exactly as it was.
+   */
+  setBaseCapacity(kg: number): void {
+    if (!(Number.isFinite(kg) && kg > 0)) return;
+    this.baseKg = kg;
+    this.massKg = Math.min(this.massKg, this.capacityKg);
   }
 
   get capacityLossFrac(): number {
@@ -61,7 +84,7 @@ export class Propellant {
   }
 
   get capacityKg(): number {
-    return this.baseCapacityKg * (1 - this.lossFrac);
+    return this.baseKg * (1 - this.lossFrac);
   }
 
   get fraction(): number {

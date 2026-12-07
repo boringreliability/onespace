@@ -600,7 +600,7 @@ function controlsV6(keys?: PauseKeyMapV6): ReadonlyArray<ControlLine> {
   expect(typeof pauseV6.pauseControls, 'pauseState exports pauseControls').toBe('function');
   return pauseV6.pauseControls!(keys);
 }
-const RESOURCES_TEXT = 'RESOURCES — HOLD, BEAM, JETTISON';
+const RESOURCES_TEXT = 'RESOURCES — HOLD, BEAM, BUILD, JETTISON';
 const GAME_MAP_V6: PauseKeyMapV6 = {
   mining: MINING_KEYS,
   emergency: EMERGENCY_KEYS,
@@ -672,7 +672,7 @@ describe('plan 6 Task 5 — the pause sheet names the resources key (DESIGN-6 §
     expect(actionForKey(RESOURCES_KEY)).toBe('resources');
   });
 
-  it('Given the sheet, Then it has the line I — RESOURCES — HOLD, BEAM, JETTISON', () => {
+  it('Given the sheet, Then it has the line I — RESOURCES — HOLD, BEAM, BUILD, JETTISON', () => {
     expect(lineFor(controlsV6(), keyLabel(RESOURCES_KEY))).toEqual(['I', RESOURCES_TEXT]);
   });
 

@@ -28,6 +28,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import golden from './fixtures/v1-golden.json';
 import type { ActionEntry, SaveV1 } from './schema';
+import { asCurrent } from './testing/currentSave';
 import { createWal, wal } from './wal';
 
 const KEY = 'onespace.wal.v1';
@@ -67,7 +68,7 @@ function emergency(seq: number): ActionEntry {
 
 function saveAt(revision: number): SaveV1 {
   const g = structuredClone(golden) as unknown as SaveV1;
-  const s: SaveV1 = { ...g, format: 2, ship: { ...g.ship, beamResource: 'ice' } };
+  const s: SaveV1 = asCurrent(g);
   s.revision = revision;
   return s;
 }

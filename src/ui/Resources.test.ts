@@ -339,9 +339,9 @@ function screenGame(o: GameOpts = {}) {
 // =============================================================================
 
 describe('the screen\'s fixed texts (plan Global Constraints: title and columns verbatim)', () => {
-  it('Given Resources.ts, Then the title is RESOURCES and the columns are HOLD, BEAM, USES in that order', () => {
+  it('Given Resources.ts, Then the title is RESOURCES and the columns are HOLD, BEAM, BUILD in that order', () => {
     expect(need('RESOURCES_TITLE')).toBe('RESOURCES');
-    expect([...need('RESOURCES_COLUMNS')]).toEqual(['HOLD', 'BEAM', 'USES']);
+    expect([...need('RESOURCES_COLUMNS')]).toEqual(['HOLD', 'BEAM', 'BUILD']);
   });
 
   it('Given Resources.ts, Then the DOM draws from the title and column constants and from resourcesView / resourcesKey (one source for every text)', () => {
@@ -885,12 +885,12 @@ describe('I-1 (R11): the HUD never contradicts the open sheet (DESIGN-6 §7.1: U
     // Before: the HUD's REFINE row is READY, as the sheet will be.
     expect(g.rows.at(-1)![1]).toBe(READY_TEXT);
     g.open();
-    expect(sheetNow(g).uses[0]!.status).toBe(READY_TEXT);
+    expect(sheetNow(g).build[0]!.status).toBe(READY_TEXT);
     g.key(JETTISON, { shift: true });
     expect(modes.base).toBe(RESOURCES_MODE);
     expect(g.cargo.totalKg).toBe(0);
     expect(sheetNow(g).header).toBe('HOLD 0 / 8 000 KG');
-    expect(sheetNow(g).uses[0]!.status).not.toBe(READY_TEXT);
+    expect(sheetNow(g).build[0]!.status).not.toBe(READY_TEXT);
     // The HUD behind the sheet: its frozen CARGO 1 000 and REFINE ▸ READY are not shown …
     const open = hudBlocks(modes.base);
     expect(open.cargo).toBe(false);
@@ -904,7 +904,7 @@ describe('I-1 (R11): the HUD never contradicts the open sheet (DESIGN-6 §7.1: U
     const g = screenGame({ hold: { ice: 1_000 }, fill: 0.5 });
     g.open();
     g.key(JETTISON, { shift: true });
-    const sheetSaid = sheetNow(g).uses[0]!.status;
+    const sheetSaid = sheetNow(g).build[0]!.status;
     g.key(RESOURCES_KEY);
     expect(modes.base).toBe('flight');
     g.rows.length = 0;

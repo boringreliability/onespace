@@ -2688,7 +2688,7 @@ describe('Review fix I1 (plan 6 task 1) — a pending resolve across the format 
 
   const UNUSABLE: Array<[string, () => Record<string, unknown>, 'invalid' | 'newer-build']> = [
     ['garbage (saveId and revision, nothing else readable)', () => ({ saveId: GAME_X, revision: 9, junk: true }), 'invalid'],
-    ['a newer format (3)', () => ({ ...save({ revision: 9 }), format: 3 }), 'newer-build'],
+    ['a newer format (4)', () => ({ ...save({ revision: 9 }), format: 4 }), 'newer-build'],
   ];
 
   it.each(UNUSABLE)(
@@ -2794,7 +2794,7 @@ const MIGRATED_DEVICES: Array<[string, () => { device: SaveV1 | SaveFormat1; loc
       const local = migrated(raw);
       expectNotExactlyNormalisable(device.player.flight.orientation);
       expect(device.format, 'precondition: format 1').toBe(1);
-      expect({ ...device, format: 2, ship: { ...device.ship, beamResource: 'ice' } }, 'precondition: the same game state as local').toEqual(local);
+      expect(liftedTo3({ ...device, format: 2, ship: { ...device.ship, beamResource: 'ice' } }), 'precondition: the same game state as local').toEqual(local);
       return { device, local };
     },
   ],
@@ -2928,3 +2928,22 @@ describe('Review fix M-2 (plan 6) — KEEP THIS across games: a result that is t
     },
   );
 });
+
+// v5 sub-plan 1, Task 5: what UPGRADES[2] makes of a format 2 save — format 3
+// with the lift's defaults, nothing else changed (no second parse).
+function liftedTo3<T extends object>(s: T): T {
+  const o = s as Record<string, unknown> & { savedAt: object; ship: object };
+  return {
+    ...o,
+    format: 3,
+    savedAt: { ...o.savedAt, playSeconds: 0 },
+    ship: {
+      ...o.ship,
+      installed: { 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 },
+      inheritedDrive: true,
+      parts: { frame: 0, circuit: 0, coil: 0 },
+      knownRecipes: ['frame', 'circuit', 'coil', 'cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive'],
+      builds: [],
+    },
+  } as unknown as T;
+}

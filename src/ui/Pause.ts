@@ -37,6 +37,7 @@ import {
   type SyncNoticeWatch,
 } from '@/ui/pauseState';
 import { renderAccountLine, runDeleteAccount, type AccountView } from '@/ui/accountMenu';
+import { requestPointerLockQuietly } from '@/ui/pointerLock';
 import type { SyncClient } from '@/net/SyncClient';
 import {
   SENSITIVITY_MAX,
@@ -102,6 +103,8 @@ export class Pause implements GameModule {
   private sensVal: HTMLSpanElement | null = null;
   private returnBtn: HTMLButtonElement | null = null;
   private canvas: HTMLElement | null = null;
+  /** [v5] plan 1 task 9: the key lines' list, refilled on each opening (syncKeys). */
+  private keyList: HTMLElement | null = null;
   private stick: StickSettings = loadStickSettings(storage());
   private disposers: Array<() => void> = [];
 
@@ -260,16 +263,7 @@ export class Pause implements GameModule {
   }
 
   private requestLock(): void {
-    const el = this.canvas;
-    if (!el?.requestPointerLock) return;
-    try {
-      // Chrome refuses a re-lock for about a second after an Esc release and
-      // reports it as a rejected promise; the hint line covers that case.
-      const p = el.requestPointerLock() as unknown as Promise<void> | undefined;
-      p?.catch?.(() => undefined);
-    } catch {
-      // Older engines throw instead. Same answer: click the canvas.
-    }
+    requestPointerLockQuietly(this.canvas);
   }
 
   // ------------------------------------------------------------ account
@@ -391,13 +385,8 @@ export class Pause implements GameModule {
     // Controls. Built with textContent throughout — nothing here is HTML.
     const list = document.createElement('dl');
     list.className = 'os-pz-keys';
-    for (const [k, v] of pauseControls()) {
-      const dt = document.createElement('dt');
-      dt.textContent = k;
-      const dd = document.createElement('dd');
-      dd.textContent = v;
-      list.append(dt, dd);
-    }
+    this.keyList = list;
+    this.syncKeys();
     sheet.appendChild(list);
 
     // Settings.
@@ -509,7 +498,26 @@ export class Pause implements GameModule {
 
   private syncInputs: () => void = () => undefined;
 
+  /**
+   * [v5] plan 1 task 9: the key lines, from the ship as it is now — rebuilt on
+   * every opening (syncSettings), so a jump drive built or loaded after the
+   * sheet was made changes the J line.
+   */
+  private syncKeys(): void {
+    const list = this.keyList;
+    if (!list) return;
+    list.replaceChildren();
+    for (const [k, v] of pauseControls(undefined, this.universe.ship.stats)) {
+      const dt = document.createElement('dt');
+      dt.textContent = k;
+      const dd = document.createElement('dd');
+      dd.textContent = v;
+      list.append(dt, dd);
+    }
+  }
+
   private syncSettings(): void {
+    this.syncKeys();
     this.stick = loadStickSettings(storage());
     if (this.sensVal) this.sensVal.textContent = `${this.stick.sensitivity.toFixed(2)}×`;
     // [v4-fuel] I1: the price of RETURN TO ORBIT follows the hull (tank or not);

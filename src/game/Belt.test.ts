@@ -716,3 +716,85 @@ describe('Belt × WorldState — a reloaded world with a fully mined rock', () =
     expect(r.belt.wear(gone.id)).toBe(0);
   });
 });
+
+// =============================================================================
+// v5 sub-plan 1, Task 9 (phase A) — the first rock prefers what the beam is set
+// to (DESIGN-1 §5.9 item 1). Assumed surface, for the owner's approval:
+//
+//   Belt.firstRockTarget(fieldId: string, world: Vec3Like, minKg = 1_000, prefer: Resource = 'ice'): string | null
+//
+// — the nearest rock (surface distance) with at least `minKg` of `prefer` left,
+// else the nearest rock. The fourth parameter does not exist yet: it is
+// reached through a looser type, so typecheck stays clean.
+// =============================================================================
+
+describe('Belt.firstRockTarget prefers the beam\'s resource (plan 1, Task 9)', () => {
+  type FirstRock = (fieldId: string, world: Vector3, minKg?: number, prefer?: Resource) => string | null;
+  const pick = (r: Rig, fieldId: string, world: Vector3, minKg?: number, prefer?: Resource): string | null =>
+    (r.belt.firstRockTarget as unknown as FirstRock).call(r.belt, fieldId, world, minKg, prefer);
+  const surfaceFrom = (r: Rig, from: Vector3) => (a: AsteroidSpec): number => at(r, a.id).distanceTo(from) - a.radiusKm;
+  const nearestWith = (r: Rig, f: FieldSpec, from: Vector3, res: Resource, kg: number): AsteroidSpec | undefined =>
+    f.asteroids
+      .filter((a) => !r.belt.isDestroyed(a.id) && r.belt.remainingKg(a.id, res) >= kg)
+      .sort((a, b) => surfaceFrom(r, from)(a) - surfaceFrom(r, from)(b))[0];
+
+  /** Field 398, the ship on an ice-rich rock that holds silicate or rare too (so mining its ice and metal out leaves it standing). */
+  function onIcyRock() {
+    const r = beltRig();
+    const f = fyssField(398);
+    atField(r, f);
+    const icy = f.asteroids.find((a) => a.composition.ice >= 1_000 && a.composition.silicate + a.composition.rare > 0);
+    expect(icy, 'field 398 has an ice-rich rock with silicate or rare in it').toBeDefined();
+    const onIt = at(r, icy!.id);
+    return { r, f, icy: icy!, onIt };
+  }
+
+  it('Given the ship on an ice-rich rock without metal, When firstRockTarget(…, 1 000, metal), Then the nearest rock with ≥ 1 000 kg metal left is chosen — not the nearer ice rock', () => {
+    const { r, f, icy, onIt } = onIcyRock();
+    r.worldState.recordMined(icy.id, 'metal', icy.composition.metal, 'local');
+    expect(r.belt.remainingKg(icy.id, 'metal')).toBe(0);
+    // The ice preference (today's answer) is the rock under the ship.
+    expect(r.belt.firstRockTarget(f.id, onIt)).toBe(icy.id);
+    const want = nearestWith(r, f, onIt, 'metal', 1_000);
+    expect(want, 'field 398 has another rock with ≥ 1 000 kg metal').toBeDefined();
+    expect(want!.id).not.toBe(icy.id);
+    // When / Then
+    expect(pick(r, f.id, onIt, 1_000, 'metal')).toBe(want!.id);
+  });
+
+  it('Given the nearest metal-rich rock mined down to 999 kg metal, When firstRockTarget(…, 1 000, metal), Then the next-nearest rock with ≥ 1 000 kg metal is chosen (what is LEFT counts)', () => {
+    const { r, f, icy, onIt } = onIcyRock();
+    r.worldState.recordMined(icy.id, 'metal', icy.composition.metal, 'local');
+    const first = nearestWith(r, f, onIt, 'metal', 1_000)!;
+    expect(first).toBeDefined();
+    r.worldState.recordMined(first.id, 'metal', r.belt.remainingKg(first.id, 'metal') - 999, 'local');
+    expect(r.belt.remainingKg(first.id, 'metal')).toBe(999);
+    const next = nearestWith(r, f, onIt, 'metal', 1_000);
+    expect(next, 'field 398 has a second rock with ≥ 1 000 kg metal').toBeDefined();
+    expect(pick(r, f.id, onIt, 1_000, 'metal')).toBe(next!.id);
+  });
+
+  it('Given no rock in the field with ≥ 1 000 kg metal left, When firstRockTarget(…, 1 000, metal), Then the nearest rock is chosen — not the nearest ice-rich one', () => {
+    const { r, f, icy, onIt } = onIcyRock();
+    // Every rock's metal gone, and the rock under the ship emptied of ice too:
+    // the ice-rich pick is now another rock, the nearest rock is still this one.
+    for (const a of f.asteroids) r.worldState.recordMined(a.id, 'metal', a.composition.metal, 'local');
+    r.worldState.recordMined(icy.id, 'ice', icy.composition.ice, 'local');
+    expect(r.belt.isDestroyed(icy.id)).toBe(false);
+    for (const a of f.asteroids) expect(r.belt.remainingKg(a.id, 'metal')).toBe(0);
+    const nearest = [...f.asteroids].sort((a, b) => surfaceFrom(r, onIt)(a) - surfaceFrom(r, onIt)(b))[0]!;
+    expect(nearest.id).toBe(icy.id);
+    const iceRich = r.belt.firstRockTarget(f.id, onIt);
+    expect(iceRich, 'field 398 still has an ice-rich rock').not.toBe(icy.id);
+    // When / Then
+    expect(pick(r, f.id, onIt, 1_000, 'metal')).toBe(icy.id);
+  });
+
+  it('Given no prefer (or prefer ice), Then firstRockTarget answers as today: the nearest ice-rich rock', () => {
+    const { r, f, icy, onIt } = onIcyRock();
+    r.worldState.recordMined(icy.id, 'metal', icy.composition.metal, 'local');
+    expect(r.belt.firstRockTarget(f.id, onIt)).toBe(icy.id);
+    expect(pick(r, f.id, onIt, 1_000)).toBe(icy.id);
+    expect(pick(r, f.id, onIt, 1_000, 'ice')).toBe(icy.id);
+  });
+});

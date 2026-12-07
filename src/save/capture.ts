@@ -2,7 +2,7 @@
  * A save from the running game, and back (v4 sub-plan 3, Task 3).
  *
  * `buildSave` reads the live world into a Save (the current format) and changes nothing in it
- * but the journal (drained into the save). `applySave` puts one back.
+ * but the journal (drained once the save is built). `applySave` puts one back.
  *
  *  - Player and world are separate (P2); both clocks ride on everything (P5).
  *  - Cruise is saved as having dropped out at the nearest stable point
@@ -15,6 +15,10 @@
  *  - The log is read with `exportState()` NOW (the sink's last write can be
  *    stale: mission time moves without writing).
  *  - Mined world entries are saved aggregated per (asteroid, resource) (R25 I4b).
+ *  - [v5] The fit, parts, known recipes and builds go through whitelists
+ *    (consistency.ts `consistentFit`), so a save this client writes always
+ *    passes its own consistency check; applySave puts them back in the order
+ *    play clock → fit + known recipes → tank → hold (parts first) → printer.
  *  - applySave restores the Universe FIRST and imports the log AFTER (R6):
  *    the restore's `system:entered` logs an extra ARRIVED visit, which the
  *    import then overwrites. `grounded` is honoured only with a parent; a hull
@@ -24,12 +28,16 @@
 import { Vector3 } from 'three';
 
 import type { ShipLog } from '@/game/Log';
+import type { SavedBuild } from '@/game/Printer';
 import type { Universe } from '@/game/Universe';
 import type { WorldState } from '@/game/worldState';
 import { circularOrbitState, progradeAttitude, starRadiusKm } from '@/game/recovery';
 import type { Resource } from '@/gen/belt';
-import { START_FILL } from '@/ship/propellant';
+import { OPENING_TANK_KG } from '@/ship/propellant';
+import { PART_IDS, PRINT_IDS, type PartId, type PrintId } from '@/ship/recipes';
+import { wholeCount } from '@/ship/shipStats';
 import { compactEntries, MAX_ACTIONS, type ActionJournal } from './actionJournal';
+import { consistentFit } from './consistency';
 import { CURRENT_FORMAT, ResourceSchema, type Save } from './schema';
 
 /** The minimal surface a save needs of the running game. */
@@ -59,6 +67,13 @@ export interface SaveWorld {
    * beam (a showroom, older tests) loads as before.
    */
   readonly setBeamResource?: (r: Resource) => void;
+  /**
+   * [v5] The printer (format 3): its builds are saved as `ship.builds` and
+   * put back on every load (an empty list included, so builds of the
+   * replaced game never survive). Absent: the previous save's builds are kept
+   * (a showroom, older tests).
+   */
+  readonly printer?: { snapshot(): SavedBuild[]; restore(b: readonly SavedBuild[]): void };
 }
 
 /** The beam's resource when nothing has chosen one (a new game; format 1's lift says the same). */
@@ -230,26 +245,53 @@ function aggregateMined(entries: readonly MinedEntry[]): MinedEntry[] {
   return out;
 }
 
+/** The parts in the hold: the three ids, whole counts (a whitelist). */
+function partsOf(src: Readonly<Record<string, unknown>>): Record<PartId, number> {
+  const out = {} as Record<PartId, number>;
+  for (const p of PART_IDS) out[p] = Object.prototype.hasOwnProperty.call(src, p) ? wholeCount(src[p]) : 0;
+  return out;
+}
+
+/** The known recipes: print ids only, each once, in table order (a whitelist). */
+function knownOf(src: readonly unknown[]): PrintId[] {
+  return PRINT_IDS.filter((id) => src.includes(id));
+}
+
+/** The play clock as a save keeps it: finite and ≥ 0, else 0. */
+function playSecondsOf(s: number): number {
+  return Number.isFinite(s) && s >= 0 ? s : 0;
+}
+
 export function buildSave(w: SaveWorld, prev: Save | null): Save {
   const u = w.universe;
   const tank = u.flight.propellant;
 
   // The books: announce cruise's pending leg, then book what is left as thrust.
   w.cruise?.flushLeg();
-  w.journal.settleThrust(tank ? tank.massKg : null, tank ? tank.baseCapacityKg * START_FILL : 0);
-  const actions = compactEntries([...(prev?.actions ?? []), ...w.journal.drain()], MAX_ACTIONS);
+  w.journal.settleThrust(tank ? tank.massKg : null, tank ? OPENING_TANK_KG : 0);
+  // Final review I1: read the pending entries without removing them; the
+  // journal is drained only once the save exists, so a throw below keeps them
+  // for the next attempt (SaveGame retries) instead of losing them.
+  const actions = compactEntries([...(prev?.actions ?? []), ...w.journal.peek()], MAX_ACTIONS);
 
   const universeId = `${u.galaxy.id}:v1`;
   const sys = u.system;
   const { parentId, flight } = playerPlace(u);
   const log = w.shipLog.exportState();
+  // [v5] The fit and the builds through the consistency rules' whitelist: a
+  // save this client writes always passes its own check (consistency.ts).
+  const fit = consistentFit({
+    installed: u.ship.installed,
+    inheritedDrive: u.ship.inheritedDrive,
+    builds: w.printer ? w.printer.snapshot() : (prev?.ship.builds ?? []),
+  });
 
-  return {
+  const save: Save = {
     format: CURRENT_FORMAT,
     saveId: prev?.saveId ?? crypto.randomUUID(),
     universeId,
     revision: (prev?.revision ?? 0) + 1,
-    savedAt: { wallMs: Date.now(), orbitSeconds: u.orbitSeconds },
+    savedAt: { wallMs: Date.now(), orbitSeconds: u.orbitSeconds, playSeconds: playSecondsOf(u.playSeconds) },
     player: {
       system: { id: sys.id, seed: sys.seed, name: sys.name, positionLy: [sys.position[0], sys.position[1], sys.position[2]] },
       parentId,
@@ -260,11 +302,19 @@ export function buildSave(w: SaveWorld, prev: Save | null): Save {
       cargo: { ...u.cargo.snapshot() },
       emergencyTimesUsed: w.emergency.timesUsed,
       beamResource: beamResourceOf(w.beamResource?.(), prev),
+      installed: { ...fit.installed },
+      inheritedDrive: u.ship.inheritedDrive === true,
+      parts: partsOf(u.cargo.partsSnapshot()),
+      knownRecipes: knownOf(u.ship.known),
+      builds: fit.builds,
     },
     log: { time: log.time, entries: log.entries.map((e) => ({ ...e, body: [...e.body] })) },
     world: { universeId, entries: aggregateMined(w.worldState.entries()) },
     actions,
   };
+  // Last step: the save is built, so what it holds leaves the journal now.
+  w.journal.drain();
+  return save;
 }
 
 export interface ApplyOptions {
@@ -305,9 +355,16 @@ export function applySave(w: SaveWorld, s: Save, opts: ApplyOptions = {}): boole
   u.flight.cutThrottle();
   w.input?.setThrottle(0);
 
+  // [v5] The play clock first (a build is counted from it), then the fit —
+  // it sizes the hold and the tank — so a bigger hold or tank comes back
+  // unclipped and a ship with more printers gets all its builds back.
+  u.setPlaySeconds(s.savedAt.playSeconds);
+  u.ship.restore({ installed: s.ship.installed, inheritedDrive: s.ship.inheritedDrive });
+  u.ship.restoreKnown(s.ship.knownRecipes);
   const tank = u.flight.propellant;
   if (tank) tank.restore(s.ship.propellant);
-  u.cargo.restore(s.ship.cargo);
+  u.cargo.restore(s.ship.cargo, s.ship.parts);
+  w.printer?.restore(s.ship.builds);
   w.emergency.timesUsed = s.ship.emergencyTimesUsed;
   w.setBeamResource?.(s.ship.beamResource);
   w.worldState.restore(s.world.entries);

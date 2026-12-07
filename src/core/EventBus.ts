@@ -9,8 +9,9 @@
 
 import type { GameScale, PlanetSpec, StarSystemSpec, GalaxySpec, ScanResult } from '@/gen/types';
 import type { PropellantAction } from '@/ship/travelCost';
-import type { CargoAction, CargoResult } from '@/ship/cargo';
+import type { BuildAction, BuildResult, CargoAction, CargoResult } from '@/ship/cargo';
 import type { Resource } from '@/gen/belt';
+import type { PrintId } from '@/ship/recipes';
 import type { ExtractionEnd } from '@/game/extraction';
 
 export interface GameEvents {
@@ -95,6 +96,10 @@ export interface GameEvents {
 
   /** [v4-mining] A named hold action was applied; refusals are announced too. */
   'cargo:action': { action: CargoAction; result: CargoResult };
+  /** [v5] One build action on the hold, refusals too (cargo.ts `applyBuildAction`). Never a `cargo:action`. */
+  'build:action': { action: BuildAction; result: BuildResult };
+  /** [v5] A build is done: a thing is installed, or a part lies in the hold (Printer.settle). */
+  'build:finished': { recipe: PrintId };
 
   /** [v4-mining] Plan 5: an extraction of one resource began on a rock (B). */
   'mining:started': { asteroidId: string; resource: Resource };

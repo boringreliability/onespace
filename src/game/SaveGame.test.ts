@@ -63,7 +63,8 @@ import { decideBoot } from '@/save/boot';
 import { loadForBoot } from '@/save/bootLoad';
 import type { SaveWorld } from '@/save/capture';
 import { memoryStore } from '@/save/memoryStore';
-import { SaveV2Schema, type ActionEntry, type SaveV1 } from '@/save/schema';
+import { type ActionEntry, type SaveV1 } from '@/save/schema';
+import * as schemaModule from '@/save/schema';
 import type { SaveStore } from '@/save/store';
 import { WAL_KEY, WAL_SNAPSHOT_KEY, createWal, type Wal } from '@/save/wal';
 import type { WriterLock } from '@/save/writerLock';
@@ -400,7 +401,7 @@ describe('SaveGame — autosave (memoryStore)', () => {
     r.tick();
     await flush();
     expect(r.s.saved).toHaveLength(1);
-    expect(SaveV2Schema.safeParse(r.s.saved[0]).success).toBe(true);
+    expect(SaveV3Schema.safeParse(r.s.saved[0]).success).toBe(true);
   });
 
   it('Given a mine completes (cargo:action, then recordMined), When SaveGame ticks, Then a save is written holding the cargo mine AND the mined entry — not half a mine', async () => {
@@ -1407,7 +1408,7 @@ describe('R25 I4b — world entries are aggregated per (asteroid, resource) in a
       [b, 'ice', 100, WALL + 4_000],
     ]);
     expect(s.actions.filter(isMined)).toHaveLength(5);
-    expect(SaveV2Schema.safeParse(s).success).toBe(true);
+    expect(SaveV3Schema.safeParse(s).success).toBe(true);
     const loaded = new WorldState({ orbitSeconds: () => 0, wallMs: () => 0 });
     loaded.restore(s.world.entries);
     expect(loaded.depleted(a)).toEqual(r.g.worldState.depleted(a));
@@ -1869,5 +1870,528 @@ describe('plan 6 task 4 — Review Focus 3: the tab closed right after a jettiso
     const b = await loadForBoot(r.s.store, wal);
     expect(a.save!.ship.cargo.ice).toBe(750);
     expect(b.save!.ship.cargo.ice).toBe(750);
+  });
+});
+
+// =============================================================================
+// v5 sub-plan 1, Task 5 (phase A) — building reaches the WAL at once, and a new
+// game starts its play clock at 0.
+//
+//  - `SaveGame.criticalActions(): void` books the burn to now and copies the
+//    journal's pending entries to the WAL under the game's saveId (what
+//    `critical(used)` does after `noteEmergency`; `critical` calls it). The
+//    registry binds Printer's `onPaid` to it, so a paid build is on disk before
+//    anything else happens (Review Focus 2).
+//  - Task 1 review: the same Universe instance can outlive a game; a NEW game
+//    (`startNew`) sets its play clock to 0 (a load sets it from the save, in
+//    applySave). Assumption for the owner: SaveGame.startNew is where the new
+//    game's clock is set, because it is the one call both new-game paths of
+//    the registry make.
+// Printer is imported at run time so the lines above keep their numbers.
+// =============================================================================
+
+describe('SaveGame.criticalActions — a paid build goes to the WAL at once (Task 5)', () => {
+  function criticalActions(sg: SaveGame): void {
+    const f = (sg as unknown as { criticalActions?: () => void }).criticalActions;
+    if (typeof f !== 'function') throw new Error('SaveGame has no criticalActions yet');
+    f.call(sg);
+  }
+
+  type Tagged = { e: ActionEntry; saveId: string | null };
+  const walTagged = (): Tagged[] => createWal(storage as unknown as Storage).readTagged().critical as Tagged[];
+  const isBuildStart = (t: Tagged): boolean =>
+    (t.e.source as string) === 'build' && (t.e.payload as { action?: { kind?: string } }).action?.kind === 'build-start';
+
+  it('Given a Printer whose onPaid leads to criticalActions, When a FRAME is started, Then the WAL holds its build-start entry before any save, under the saveId the next save gets', async () => {
+    const { Printer } = await import('./Printer');
+    const r = rig();
+    mine(r.g, ASTEROID(), 'metal', 400);
+    const printer = new Printer({ universe: r.g.u, onPaid: () => criticalActions(r.sg) });
+    expect(printer.start('frame')).toBeNull();
+    expect(r.s.attempts, 'no save has run').toEqual([]);
+    const wal = walTagged();
+    const start = wal.filter(isBuildStart);
+    expect(start).toHaveLength(1);
+    // The mine that paid for it went with it (every pending entry, in seq order).
+    expect(wal.some((t) => isCargoMine(t.e))).toBe(true);
+    await r.sg.saveNow('manual');
+    await flush();
+    const saved = r.s.saved[0]!;
+    expect(start[0]!.saveId).toBe(saved.saveId);
+    expect(saved.actions.map((a) => a.seq)).toContain(start[0]!.e.seq);
+  });
+
+  it('Given criticalActions called twice with nothing new between, Then no entry is copied to the WAL twice', () => {
+    const r = rig();
+    mine(r.g, ASTEROID(), 'metal', 900);
+    criticalActions(r.sg);
+    const once = walTagged().map((t) => t.e.seq);
+    criticalActions(r.sg);
+    expect(walTagged().map((t) => t.e.seq)).toEqual(once);
+    expect(new Set(once).size).toBe(once.length);
+    expect(once.length).toBeGreaterThan(0);
+  });
+
+  it('Given a reader tab, When criticalActions is called, Then the WAL is untouched', () => {
+    const r = rig({ writer: false });
+    mine(r.g, ASTEROID(), 'metal', 400);
+    criticalActions(r.sg);
+    expect(storage.getItem(WAL_KEY)).toBeNull();
+  });
+
+  it('Given an emergency exit, When critical(used) runs, Then its entry still reaches the WAL once (critical goes through criticalActions)', () => {
+    const r = rig();
+    expect(typeof (r.sg as unknown as { criticalActions?: unknown }).criticalActions, 'SaveGame has no criticalActions yet').toBe('function');
+    r.sg.critical({ kind: 'beacon' });
+    expect(emergencyEntries(walCritical(), 'beacon')).toHaveLength(1);
+  });
+});
+
+describe('SaveGame — a new game starts the play clock at 0 (Task 1 review, Task 5)', () => {
+  it('Given a Universe whose play clock ran to 500 s (a loaded game), When SaveGame.startNew is called (NEW GAME), Then the play clock is 0', () => {
+    const r = rig();
+    r.g.u.setPlaySeconds(500);
+    r.sg.startNew(3);
+    expect(r.g.u.playSeconds).toBe(0);
+  });
+
+  it('Given a play clock at 500 s, When continueFrom(null) is called (a new game without a save), Then the play clock is 0', () => {
+    const r = rig();
+    r.g.u.setPlaySeconds(500);
+    r.sg.continueFrom(null);
+    expect(r.g.u.playSeconds).toBe(0);
+  });
+});
+
+// v5 sub-plan 1, Task 5 (phase A): the current schema, read at run time until
+// schema.ts exports it, so `tsc` stays clean before phase B. Used only inside
+// tests, after this module has run.
+const SaveV3Schema = {
+  safeParse: (x: unknown): { success: boolean } => v3Schema().safeParse(x),
+  parse: (x: unknown): unknown => v3Schema().parse(x),
+};
+function v3Schema(): { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown } {
+  const s = (schemaModule as unknown as Record<string, unknown>).SaveV3Schema;
+  if (!s) throw new Error('src/save/schema.ts does not export SaveV3Schema yet');
+  return s as { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown };
+}
+
+// =============================================================================
+// v5 sub-plan 1, Task 8 (phase A) — a build asks for a save (DESIGN-1 §5.5).
+//
+//  - SaveReason 'build', with the same rule as 'mined': SaveGame wants it on
+//    every `build:action` whose `result.ok` (a start, a finish, a part thrown
+//    out); a refused one asks for nothing.
+//  - Ledger (Task 5 review note): `build:action` for a thing is announced after
+//    its slot is freed and before `ship.install` — no listener may build or
+//    write a save synchronously on it. The save follows on the next tick and
+//    holds the installed thing.
+//  - Ledger (Task 6/7 notes): the live chain the build key opens — the screen's
+//    Enter → `printer.start` → `onPaid` → `criticalActions` → WAL — survives a
+//    crash: the reload has the price taken once and the build once. The beacon
+//    and the cargo cannibalization with parts aboard and a build running: the
+//    reload has the parts as the live game has them, and the build.
+// Printer and Resources are imported at run time, so the lines above keep their numbers.
+// =============================================================================
+
+type Ship3 = { cargo: Record<string, number>; parts: Record<string, number>; installed: Record<string, number>; builds: Array<{ recipe: string; remainingS: number }> };
+const ship3 = (s: { ship: unknown }): Ship3 => s.ship as Ship3;
+const isBuildEntry = (e: ActionEntry, kind: string): boolean =>
+  (e.source as string) === 'build' && (e.payload as { action?: { kind?: string } }).action?.kind === kind;
+
+/** A live game whose save holds a real Printer; `onPaid` leads to SaveGame.criticalActions when asked. */
+async function printerRig(o: { onPaid?: boolean } = {}) {
+  const { Printer } = await import('./Printer');
+  const g = live();
+  const late: { sg: SaveGame | null } = { sg: null };
+  const printer = new Printer({ universe: g.u, ...(o.onPaid ? { onPaid: () => late.sg?.criticalActions() } : {}) });
+  (g.w as unknown as Record<string, unknown>).printer = printer;
+  const r = rig({ g });
+  g.hook.fn = (used) => r.sg.critical(used);
+  late.sg = r.sg;
+  return { r, printer };
+}
+
+describe("plan 1 task 8 — a build asks for a save ('build', gapped like 'mined')", () => {
+  it('Given 400 kg metal saved, When a FRAME is started and SaveGame ticks, Then a save is written holding the build-start, 0 kg metal and the build', async () => {
+    const { r, printer } = await printerRig();
+    mine(r.g, ASTEROID(), 'metal', 400);
+    r.tick();
+    await flush();
+    expect(r.s.saved).toHaveLength(1); // precondition: the mine's save
+    r.play(10);
+    await flush();
+    expect(r.s.saved).toHaveLength(1);
+    expect(printer.start('frame')).toBeNull();
+    r.tick();
+    await flush();
+    expect(r.s.saved).toHaveLength(2);
+    const s = r.s.saved[1]!;
+    expect(s.actions.filter((e) => isBuildEntry(e, 'build-start'))).toHaveLength(1);
+    expect(ship3(s).cargo.metal).toBe(0);
+    expect(ship3(s).builds).toEqual([{ recipe: 'frame', remainingS: 60 }]);
+  });
+
+  it('Given a save 2 s ago, When a FRAME is started, Then it waits for the gap and is saved once when the 5 s have passed', async () => {
+    const { r, printer } = await printerRig();
+    mine(r.g, ASTEROID(), 'metal', 400);
+    r.tick();
+    await flush();
+    r.play(2);
+    expect(printer.start('frame')).toBeNull();
+    r.tick();
+    await flush();
+    expect(r.s.saved).toHaveLength(1);
+    r.play(3);
+    await flush();
+    expect(r.s.saved).toHaveLength(2);
+    r.play(10);
+    await flush();
+    expect(r.s.saved).toHaveLength(2);
+  });
+
+  it('Given no metal, When a FRAME is refused, Then no save is asked for — guard', async () => {
+    const { r, printer } = await printerRig();
+    expect(printer.start('frame')).not.toBeNull();
+    r.play(10);
+    await flush();
+    expect(r.s.saved).toHaveLength(0);
+  });
+
+  it('Given 2 FRAME aboard and saved, When one FRAME is thrown out (jettison-part) and SaveGame ticks, Then a save is written holding it and 1 FRAME', async () => {
+    const { applyBuildAction } = await import('@/ship/cargo');
+    const { r } = await printerRig();
+    r.g.u.cargo.restore({ ice: 1_000 }, { frame: 2 });
+    await r.sg.saveNow('manual');
+    await flush();
+    r.play(10);
+    await flush();
+    expect(r.s.saved).toHaveLength(1);
+    expect(applyBuildAction(r.g.u.cargo, { kind: 'jettison-part', part: 'frame', count: 1 }).ok).toBe(true);
+    r.tick();
+    await flush();
+    expect(r.s.saved).toHaveLength(2);
+    expect(r.s.saved[1]!.actions.filter((e) => isBuildEntry(e, 'jettison-part'))).toHaveLength(1);
+    expect(ship3(r.s.saved[1]!).parts.frame).toBe(1);
+  });
+
+  it('Given a CARGO BAY finishing, When SaveGame ticks after it, Then the save holds the bay installed, no build and no FRAME — the install had happened by then', async () => {
+    const { r, printer } = await printerRig();
+    r.g.u.cargo.restore({}, { frame: 3 });
+    expect(printer.start('cargo-bay')).toBeNull();
+    r.play(10);
+    await flush();
+    r.g.u.setPlaySeconds(r.g.u.playSeconds + 180);
+    printer.settle();
+    expect(r.g.u.ship.installed['cargo-bay']).toBe(1); // precondition
+    r.play(10);
+    await flush();
+    const last = r.s.saved.at(-1);
+    expect(last, 'a save after the CARGO BAY was built').toBeDefined();
+    expect(ship3(last!).installed['cargo-bay']).toBe(1);
+    expect(ship3(last!).builds).toEqual([]);
+    expect(ship3(last!).parts.frame).toBe(0);
+  });
+});
+
+describe('plan 1 task 8 — nothing saves synchronously on build:action (ledger, Task 5 review note)', () => {
+  /** What was written at the instant `build:action` was announced, against just before. */
+  function watch(r: Rig) {
+    const at: Array<{ kind: string; same: boolean }> = [];
+    let before = { rev: r.sg.revision, attempts: r.s.attempts.length, snap: storage.getItem(WAL_SNAPSHOT_KEY) };
+    offs.push(bus.on('build:action', (e) => {
+      const now = { rev: r.sg.revision, attempts: r.s.attempts.length, snap: storage.getItem(WAL_SNAPSHOT_KEY) };
+      at.push({ kind: e.action.kind, same: JSON.stringify(now) === JSON.stringify(before) });
+    }));
+    const mark = (): void => {
+      before = { rev: r.sg.revision, attempts: r.s.attempts.length, snap: storage.getItem(WAL_SNAPSHOT_KEY) };
+    };
+    return { at, mark };
+  }
+
+  it('Given SaveGame listening, When a build starts, a CARGO BAY finishes and a FRAME is thrown out, Then at each build:action no save had been built, no store write tried and no WAL snapshot written — lock', async () => {
+    const { applyBuildAction } = await import('@/ship/cargo');
+    const { r, printer } = await printerRig();
+    r.g.u.cargo.restore({ metal: 400 }, { frame: 4 });
+    const w = watch(r);
+    expect(printer.start('cargo-bay')).toBeNull();
+    w.mark();
+    r.g.u.setPlaySeconds(r.g.u.playSeconds + 180);
+    printer.settle();
+    w.mark();
+    expect(applyBuildAction(r.g.u.cargo, { kind: 'jettison-part', part: 'frame', count: 1 }).ok).toBe(true);
+    expect(w.at.map((x) => x.kind)).toEqual(['build-start', 'build-finish', 'jettison-part']);
+    expect(w.at.every((x) => x.same), JSON.stringify(w.at)).toBe(true);
+  });
+});
+
+describe('plan 1 task 8 — Review Focus 2/3 live: build, beacon and cannibalization → crash → reload', () => {
+  const RESOURCES = 'resources' as string as BaseMode;
+
+  function screenKey(code: string): KeyboardEvent {
+    const e = new Event('keydown', { cancelable: true });
+    Object.defineProperties(e, {
+      code: { value: code },
+      key: { value: code },
+      shiftKey: { value: false },
+      ctrlKey: { value: false },
+      metaKey: { value: false },
+      altKey: { value: false },
+      repeat: { value: false },
+    });
+    return e as unknown as KeyboardEvent;
+  }
+
+  it('Given 400 kg metal saved and the resources screen open, When →, ↓, ↓, Enter start a FRAME (onPaid → criticalActions) and the tab dies before any save, Then two boots both have 0 kg metal and one FRAME build with its whole time', async () => {
+    const { Resources } = await import('@/ui/Resources');
+    const { r, printer } = await printerRig({ onPaid: true });
+    mine(r.g, ASTEROID(), 'metal', 400);
+    r.tick();
+    await flush();
+    expect(r.s.saved).toHaveLength(1);
+    expect(ship3(r.s.saved[0]!).cargo.metal).toBe(400);
+    const mining = {
+      beamResource: 'ice',
+      setBeamResource: () => undefined,
+      status: () => ({ kind: 'blocked', reason: 'nothing-to-repair', progress: 0, shownKg: 0, leftS: 0, resource: null }),
+    };
+    const screen = new Resources({ universe: r.g.u, mining, cruise: { busy: false }, warp: { phase: 'idle' }, recovery: { active: false }, printer } as unknown as ConstructorParameters<typeof Resources>[0]);
+    toMode(RESOURCES);
+    for (const code of ['ArrowRight', 'ArrowDown', 'ArrowDown', 'Enter']) screen.onKeyDown(screenKey(code));
+    expect(r.g.u.cargo.kg('metal')).toBe(0);
+    expect(r.s.attempts).toHaveLength(1); // no save after the mine's: the crash comes now
+    const wal = createWal(storage as unknown as Storage);
+    for (const boot of [await loadForBoot(r.s.store, wal), await loadForBoot(r.s.store, wal)]) {
+      expect(boot.save).not.toBeNull();
+      expect(ship3(boot.save!).cargo.metal).toBe(0);
+      expect(ship3(boot.save!).builds).toEqual([{ recipe: 'frame', remainingS: 60 }]);
+    }
+  });
+
+  it('Given 2 FRAME, 900 kg metal and 500 kg ice, a FRAME running, all saved, When the beacon is paid and the tab dies, Then the boot has the hold and the parts as the live game has them (none negative) and the build still in the printer — lock', async () => {
+    const { r, printer } = await printerRig();
+    r.g.u.cargo.restore({ metal: 900, ice: 500 }, { frame: 2 });
+    expect(printer.start('frame')).toBeNull();
+    await r.sg.saveNow('manual');
+    await flush();
+    payBeacon(r);
+    const liveCargo = r.g.u.cargo.snapshot();
+    const liveParts = r.g.u.cargo.partsSnapshot();
+    const boot = await loadForBoot(r.s.store, createWal(storage as unknown as Storage));
+    expect(boot.save).not.toBeNull();
+    const sh = ship3(boot.save!);
+    for (const k of ['ice', 'rare', 'metal', 'silicate'] as const) expect(sh.cargo[k], k).toBe(liveCargo[k]);
+    expect(sh.parts).toEqual(liveParts);
+    for (const v of [...Object.values(sh.cargo), ...Object.values(sh.parts)]) expect(v).toBeGreaterThanOrEqual(0);
+    expect(sh.builds.map((b) => b.recipe)).toEqual(['frame']);
+  });
+
+  it('Given 1 FRAME and 1 500 kg metal, a FRAME running, all saved, When the cargo is cannibalized and the tab dies, Then the boot has the hold and the parts as the live game has them and the build still in the printer — lock', async () => {
+    const { r, printer } = await printerRig();
+    r.g.u.cargo.restore({ metal: 1_900 }, { frame: 1 });
+    expect(printer.start('frame')).toBeNull();
+    await r.sg.saveNow('manual');
+    await flush();
+    const tank = r.g.u.flight.propellant!;
+    tank.consume(tank.massKg);
+    r.g.press('emergency');
+    r.g.press('emergencyCannibalizeCargo');
+    expect(emergencyEntries(walCritical(), 'cannibalize-cargo'), 'precondition: the cargo was cannibalized').toHaveLength(1);
+    const liveCargo = r.g.u.cargo.snapshot();
+    const liveParts = r.g.u.cargo.partsSnapshot();
+    const boot = await loadForBoot(r.s.store, createWal(storage as unknown as Storage));
+    expect(boot.save).not.toBeNull();
+    const sh = ship3(boot.save!);
+    for (const k of ['ice', 'rare', 'metal', 'silicate'] as const) expect(sh.cargo[k], k).toBe(liveCargo[k]);
+    expect(sh.parts).toEqual(liveParts);
+    expect(sh.builds.map((b) => b.recipe)).toEqual(['frame']);
+  });
+});
+
+// =============================================================================
+// v5 sub-plan 1, Task 9 (phase A) — controller addition: a save that cannot be
+// BUILT (buildSave throws) on a gapped autosave. Since Task 8 (881d10e) the want
+// is dropped before `saveNow` is called; `saveNow` is fire-and-forget there
+// (`void`), so a throw in the capture became an unhandled rejection and the
+// want was gone. Pinned: no rejection escapes, and once the cause is gone a
+// later tick still saves (within the 5 s gap, long before the 120 s interval).
+// The throw is made in the world's first step of buildSave (`cruise.flushLeg`),
+// ahead of the journal drain, so nothing else is lost on the way.
+// =============================================================================
+
+describe('plan 1 task 9 — a gapped autosave whose save cannot be built', () => {
+  /** Run `fn` with the runner's unhandled-rejection listeners set aside; returns what went unhandled. */
+  async function unhandledDuring(fn: () => void | Promise<void>): Promise<unknown[]> {
+    const seen: unknown[] = [];
+    const saved = process.listeners('unhandledRejection');
+    process.removeAllListeners('unhandledRejection');
+    const on = (reason: unknown): void => void seen.push(reason);
+    process.on('unhandledRejection', on);
+    try {
+      await fn();
+      await flush();
+    } finally {
+      process.off('unhandledRejection', on);
+      for (const l of saved) process.on('unhandledRejection', l as (...a: unknown[]) => void);
+    }
+    return seen;
+  }
+
+  /** A rig whose buildSave throws while `broken.on` (cruise.flushLeg is its first step). */
+  function brokenRig() {
+    const r = rig();
+    const broken = { on: true };
+    (r.g.w as { cruise: unknown }).cruise = {
+      flushLeg: () => {
+        if (broken.on) throw new Error('buildSave failed (test)');
+      },
+      reset: () => undefined,
+    };
+    return { r, broken };
+  }
+
+  it('Given buildSave throws, When a landing asks for a save and SaveGame ticks, Then no promise rejection goes unhandled and nothing is stored', async () => {
+    const { r } = brokenRig();
+    const seen = await unhandledDuring(() => {
+      landed(r.g);
+      r.tick();
+    });
+    expect(seen).toEqual([]);
+    expect(r.s.saved).toHaveLength(0);
+  });
+
+  it('Given buildSave threw on a landing autosave, When the cause is gone and the game plays on for 5 s, Then a later tick saves it — once', async () => {
+    const { r, broken } = brokenRig();
+    await unhandledDuring(() => {
+      landed(r.g);
+      r.tick();
+    });
+    expect(r.s.saved).toHaveLength(0);
+    broken.on = false;
+    await unhandledDuring(async () => {
+      r.play(5, 0.5);
+    });
+    expect(r.s.saved).toHaveLength(1);
+    expect(SaveV3Schema.safeParse(r.s.saved[0]).success).toBe(true);
+  });
+
+  it('Given buildSave throws on a mine\'s autosave, When the cause is gone, Then the save that follows holds the mine (the cargo mine and the mined entry)', async () => {
+    const { r, broken } = brokenRig();
+    await unhandledDuring(() => {
+      mine(r.g, ASTEROID(), 'ice', 2_000);
+      r.tick();
+    });
+    broken.on = false;
+    await unhandledDuring(async () => {
+      r.play(5, 0.5);
+    });
+    expect(r.s.saved).toHaveLength(1);
+    const s = r.s.saved[0]!;
+    expect(s.ship.cargo.ice).toBe(2_000);
+    expect(s.actions.filter(isCargoMine)).toHaveLength(1);
+    expect(s.actions.filter(isMined)).toHaveLength(1);
+  });
+});
+
+// =============================================================================
+// v5 sub-plan 1, final review fix round (phase A) — I1: a save that cannot be
+// built, thrown AFTER the journal drain (capture.ts). The Task 9 tests above
+// throw in `cruise.flushLeg`, ahead of the drain; here the world's printer
+// seam throws (`printer.snapshot`, read after the drain). Pinned: once the
+// cause is gone, the save that follows holds every entry noted before the
+// failure, and a WAL entry is not cleared before a durable save holds it
+// (wal.ts tagCovered tags by the highest seq a save holds).
+// `shipDigest` is reached at run time, so the lines above keep their numbers.
+// =============================================================================
+
+describe('final review I1 — an autosave that throws after the journal drain loses nothing', () => {
+  /** Run `fn` with the runner's unhandled-rejection listeners set aside (as the Task 9 block). */
+  async function quietly(fn: () => void | Promise<void>): Promise<void> {
+    const saved = process.listeners('unhandledRejection');
+    process.removeAllListeners('unhandledRejection');
+    const on = (): void => undefined;
+    process.on('unhandledRejection', on);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await fn();
+      await flush();
+    } finally {
+      err.mockRestore();
+      process.off('unhandledRejection', on);
+      for (const l of saved) process.on('unhandledRejection', l as (...a: unknown[]) => void);
+    }
+  }
+
+  /** The world's printer seam, throwing while `broken.on` (snapshot is read after the drain). */
+  function lateBreak(g: Live, inner?: { snapshot(): unknown[]; restore(b: readonly unknown[]): void }) {
+    const broken = { on: false };
+    (g.w as unknown as Record<string, unknown>).printer = {
+      snapshot: () => {
+        if (broken.on) throw new Error('printer.snapshot failed (test)');
+        return inner ? inner.snapshot() : [];
+      },
+      restore: (b: readonly unknown[]) => inner?.restore(b),
+    };
+    return broken;
+  }
+
+  type Tagged = { e: ActionEntry; by: number | null; saveId: string | null };
+  const walTagged = (): Tagged[] => createWal(storage as unknown as Storage).readTagged().critical as Tagged[];
+
+  it('Given an autosave on a mine of 2 000 kg ice that throws after the drain, When the cause is gone and the game plays on for 5 s, Then the save that follows holds the mine (the cargo mine and the mined entry)', async () => {
+    const r = rig();
+    const broken = lateBreak(r.g);
+    broken.on = true;
+    await quietly(() => {
+      mine(r.g, ASTEROID(), 'ice', 2_000);
+      r.tick();
+    });
+    expect(r.s.saved, 'precondition: the autosave failed').toHaveLength(0);
+    broken.on = false;
+    await quietly(() => r.play(5, 0.5));
+    expect(r.s.saved).toHaveLength(1);
+    const s = r.s.saved[0]!;
+    expect(s.ship.cargo.ice).toBe(2_000);
+    expect(s.actions.filter(isCargoMine)).toHaveLength(1);
+    expect(s.actions.filter(isMined)).toHaveLength(1);
+  });
+
+  it('Given a FRAME started (onPaid → WAL seq N) and the build autosave throwing after the drain, When the cause is gone and a save succeeds, Then its actions hold seq N, shipDigest(save).buildSpentKg.metal is 400, and the WAL entry N was not cleared before a stored save held it', async () => {
+    const { shipDigest } = await import('@/save/conflict');
+    const { r, printer } = await printerRig({ onPaid: true });
+    const broken = lateBreak(r.g, printer as unknown as { snapshot(): unknown[]; restore(b: readonly unknown[]): void });
+    mine(r.g, ASTEROID(), 'metal', 400);
+    r.tick();
+    await flush();
+    expect(r.s.saved, 'precondition: the mine is saved').toHaveLength(1);
+    r.play(10);
+    await flush();
+    expect(r.s.saved).toHaveLength(1);
+
+    broken.on = true;
+    expect(printer.start('frame')).toBeNull();
+    const starts = walTagged().filter((t) => isBuildEntry(t.e, 'build-start'));
+    expect(starts, 'precondition: onPaid wrote the build-start to the WAL').toHaveLength(1);
+    const n = starts[0]!.e.seq;
+    await quietly(() => r.tick());
+    expect(r.s.saved, 'precondition: the build autosave failed').toHaveLength(1);
+    expect(walTagged().filter((t) => t.e.seq === n), 'after the failure the WAL still holds N, untagged').toEqual([
+      expect.objectContaining({ by: null }),
+    ]);
+
+    broken.on = false;
+    await quietly(() => r.play(5, 0.5));
+    expect(r.s.saved).toHaveLength(2);
+    const s = r.s.saved[1]!;
+    expect(s.actions.filter((e) => e.seq === n)).toHaveLength(1);
+    expect(shipDigest(s as Parameters<typeof shipDigest>[0]).buildSpentKg.metal).toBe(400);
+    expect(ship3(s).builds).toEqual([{ recipe: 'frame', remainingS: 60 }]);
+    // Whatever the WAL now holds of N, a stored save holds it: the boot's log has it once.
+    const inWal = walTagged().some((t) => t.e.seq === n);
+    expect(inWal || r.s.saved.some((x) => x.actions.some((e) => e.seq === n))).toBe(true);
+    const boot = await loadForBoot(r.s.store, createWal(storage as unknown as Storage));
+    expect(boot.save).not.toBeNull();
+    expect(boot.save!.actions.filter((e) => e.seq === n)).toHaveLength(1);
+    expect(shipDigest(boot.save!).buildSpentKg.metal).toBe(400);
   });
 });

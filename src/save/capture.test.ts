@@ -47,7 +47,8 @@ import { ActionJournal, MAX_ACTIONS, compactEntries } from './actionJournal';
 import { applySave, buildSave, type SaveWorld } from './capture';
 import { migrate } from './migrate';
 import { replay, type ReplayState } from './replay';
-import { SaveV2Schema, type ActionEntry, type SaveV1 } from './schema';
+import { type ActionEntry, type SaveV1 } from './schema';
+import * as schemaModule from './schema';
 
 /** Universe steps that need a GPU; everything else in update() runs for real. */
 const RENDER_STEPS = ['streamRenderers', 'updateBodies', 'updateStar', 'publishMotionReference', 'refreshAtmosphere'];
@@ -179,10 +180,10 @@ describe('buildSave — identity', () => {
   it('Given no previous save, Then revision is 1, saveId is a fresh v4 UUID and the save is a valid SaveV1', () => {
     const g = live();
     const s = buildSave(g.w, null);
-    expect(s.format).toBe(2);
+    expect(s.format).toBe(3);
     expect(s.revision).toBe(1);
     expect(s.saveId).toMatch(UUID);
-    expect(SaveV2Schema.safeParse(s).success).toBe(true);
+    expect(SaveV3Schema.safeParse(s).success).toBe(true);
   });
 
   it('Given two first saves, Then they get different saveIds', () => {
@@ -213,7 +214,7 @@ describe('buildSave — identity', () => {
     g.frames(2);
     vi.setSystemTime(WALL + 12_345);
     const s = buildSave(g.w, null);
-    expect(s.savedAt).toEqual({ wallMs: WALL + 12_345, orbitSeconds: g.u.orbitSeconds });
+    expect(s.savedAt).toEqual({ wallMs: WALL + 12_345, orbitSeconds: g.u.orbitSeconds, playSeconds: g.u.playSeconds });
     expect(s.savedAt.orbitSeconds).toBeGreaterThan(0);
   });
 });
@@ -243,6 +244,11 @@ describe('buildSave — player, ship and world, separately (P2)', () => {
       cargo: g.u.cargo.snapshot(),
       emergencyTimesUsed: 3,
       beamResource: 'ice',
+      installed: { 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 },
+      inheritedDrive: false,
+      parts: { frame: 0, circuit: 0, coil: 0 },
+      knownRecipes: ['frame', 'circuit', 'coil', 'cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive'],
+      builds: [],
     });
     expect(s.ship.cargo.metal).toBe(700);
   });
@@ -455,7 +461,7 @@ describe('R23: a cruise save orbits the deepest body whose SOI holds the ship', 
     const s = buildSave(g.w, null);
     expect(s.player.parentId).toBeNull();
     expect([...s.player.flight.position, ...s.player.flight.velocity].every(Number.isFinite)).toBe(true);
-    expect(SaveV2Schema.safeParse(s).success).toBe(true);
+    expect(SaveV3Schema.safeParse(s).success).toBe(true);
   });
 });
 
@@ -628,7 +634,7 @@ describe('buildSave — the action log', () => {
     expect(s.actions[0]!.source).toBe('checkpoint');
     expect(s.actions.at(-1)!.seq).toBeGreaterThan(4_999);
     expect(s.actions.filter((e) => e.source === 'emergency')).toHaveLength(3);
-    expect(SaveV2Schema.safeParse(s).success).toBe(true);
+    expect(SaveV3Schema.safeParse(s).success).toBe(true);
   });
 });
 
@@ -651,7 +657,7 @@ describe('R7: the books balance around emergencies and cruise', () => {
       s = buildSave(g.w, null);
     }).not.toThrow();
     const save = s as unknown as SaveV1;
-    expect(SaveV2Schema.safeParse(save).success).toBe(true);
+    expect(SaveV3Schema.safeParse(save).success).toBe(true);
     const { massKg, capacityLossFrac } = save.ship.propellant;
     expect(Number.isFinite(massKg) && massKg >= 0).toBe(true);
     expect(Number.isFinite(capacityLossFrac) && capacityLossFrac >= 0 && capacityLossFrac <= 1).toBe(true);
@@ -1057,7 +1063,7 @@ describe('R8: replay(start, log) recomputes the live ship', () => {
     const c = compactEntries(s2.actions, 5);
     expect(c).toHaveLength(5);
     expectState(replay(startState, c), now);
-    expect(SaveV2Schema.safeParse({ ...s2, actions: c }).success).toBe(true);
+    expect(SaveV3Schema.safeParse({ ...s2, actions: c }).success).toBe(true);
   });
 
   it('Given the log compacted twice (to 12, then to 5), Then replay still equals the live ship', () => {
@@ -1339,7 +1345,7 @@ describe('the beam\'s choice through a save (plan 6 task 2)', () => {
     m.setBeamResource('metal');
     const s = buildSave(wiredTo(g.w, m), null);
     expect(s.ship.beamResource).toBe('metal');
-    expect(SaveV2Schema.safeParse(s).success).toBe(true);
+    expect(SaveV3Schema.safeParse(s).success).toBe(true);
   });
 
   it('Given the choice metal saved, When buildSave → JSON → migrate → applySave into a fresh game whose Mining is on ice, Then that Mining\'s choice is metal', () => {
@@ -1366,10 +1372,12 @@ describe('the beam\'s choice through a save (plan 6 task 2)', () => {
     const built = buildSave(a.w, null);
     a.dispose();
     vi.stubGlobal('localStorage', new MemoryStorage());
-    // The same save as a format 1 build wrote it: no beamResource, no jettison.
-    const v1 = structuredClone(built) as unknown as { format: number; ship: Record<string, unknown> };
+    // The same save as a format 1 build wrote it: no beamResource, no jettison, nothing of format 3.
+    const v1 = structuredClone(built) as unknown as { format: number; savedAt: Record<string, unknown>; ship: Record<string, unknown> };
     v1.format = 1;
     delete v1.ship.beamResource;
+    for (const k of ['installed', 'inheritedDrive', 'parts', 'knownRecipes', 'builds']) delete v1.ship[k];
+    delete v1.savedAt.playSeconds;
     const m = migrate(JSON.parse(JSON.stringify(v1)));
     expect(m.ok).toBe(true);
     if (!m.ok) return;
@@ -1429,14 +1437,14 @@ describe('buildSave — the beam\'s choice is whitelisted (plan 6 task 1, review
     expect(prev.ship.beamResource, 'precondition: the previous save chose metal').toBe('metal');
     const s = buildSave(seamed(g.w, v), prev);
     expect(s.ship.beamResource).toBe('metal');
-    expect(SaveV2Schema.safeParse(s).success).toBe(true);
+    expect(SaveV3Schema.safeParse(s).success).toBe(true);
   });
 
   it.each(INVALID)('Given the seam returns %s and no previous save, When buildSave, Then ship.beamResource is ice and the save passes SaveV2Schema', (_what, v) => {
     const g = live();
     const s = buildSave(seamed(g.w, v), null);
     expect(s.ship.beamResource).toBe('ice');
-    expect(SaveV2Schema.safeParse(s).success).toBe(true);
+    expect(SaveV3Schema.safeParse(s).success).toBe(true);
   });
 
   it.each<Resource>(['ice', 'metal', 'silicate', 'rare'])('Given the seam returns %s (a resource) and a previous save whose choice is something else, When buildSave, Then ship.beamResource is the seam\'s value', (r) => {
@@ -1447,6 +1455,19 @@ describe('buildSave — the beam\'s choice is whitelisted (plan 6 task 1, review
     expect(prev.ship.beamResource, 'precondition: the previous save chose another resource').not.toBe(r);
     const s = buildSave(seamed(g.w, r), prev);
     expect(s.ship.beamResource).toBe(r);
-    expect(SaveV2Schema.safeParse(s).success).toBe(true);
+    expect(SaveV3Schema.safeParse(s).success).toBe(true);
   });
 });
+
+// v5 sub-plan 1, Task 5 (phase A): the current schema, read at run time until
+// schema.ts exports it, so `tsc` stays clean before phase B. Used only inside
+// tests, after this module has run.
+const SaveV3Schema = {
+  safeParse: (x: unknown): { success: boolean } => v3Schema().safeParse(x),
+  parse: (x: unknown): unknown => v3Schema().parse(x),
+};
+function v3Schema(): { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown } {
+  const s = (schemaModule as unknown as Record<string, unknown>).SaveV3Schema;
+  if (!s) throw new Error('src/save/schema.ts does not export SaveV3Schema yet');
+  return s as { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown };
+}

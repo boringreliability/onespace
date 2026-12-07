@@ -112,3 +112,28 @@ describe("shouldAutosave — 'jettison' waits for the 5 s gap, as 'mined' does (
     }
   });
 });
+
+// v5 sub-plan 1, Task 8 (phase A) — a build asks for a save (DESIGN-1 §5.5):
+// SaveReason 'build', with the same rule as 'mined' (AUTOSAVE_MIN_GAP_S).
+// Not in SaveReason yet: spelled through a cast so the type check stays clean.
+describe("shouldAutosave — 'build' waits for the 5 s gap, as 'mined' does (plan 1 task 8)", () => {
+  const BUILD = 'build' as string as SaveReason;
+
+  it("Given a save 4.999 s ago, When the reason is 'build', Then it does not save", () => {
+    expect(shouldAutosave({ sinceLastS: 4.999, reason: BUILD })).toBe(false);
+  });
+
+  it("Given a save exactly 5 s ago, When the reason is 'build', Then it saves (≥, not >)", () => {
+    expect(shouldAutosave({ sinceLastS: AUTOSAVE_MIN_GAP_S, reason: BUILD })).toBe(true);
+  });
+
+  it("Given nothing saved yet (+Infinity), When the reason is 'build', Then it saves", () => {
+    expect(shouldAutosave({ sinceLastS: Number.POSITIVE_INFINITY, reason: BUILD })).toBe(true);
+  });
+
+  it("Given any sinceLastS, Then 'build' answers exactly as 'mined'", () => {
+    for (const s of [0, 1, 4.999, 5, 6, 119, 120, 1e9, Number.POSITIVE_INFINITY, Number.NaN, -1]) {
+      expect(shouldAutosave({ sinceLastS: s, reason: BUILD }), String(s)).toBe(shouldAutosave({ sinceLastS: s, reason: 'mined' }));
+    }
+  });
+});

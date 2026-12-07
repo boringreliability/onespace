@@ -32,6 +32,8 @@ import {
 } from '@/gen/types';
 import { generateGalaxy, sampleSystemsNear, type StarSystemStub } from '@/gen/galaxy';
 import { shotOwnsScene } from '@/game/Shots';
+import { modes } from '@/core/Modes';
+import { playAdvance } from '@/game/playClock';
 import { generateSystem } from '@/gen/system';
 import { orbitalPosition, orbitalVelocity } from '@/gen/orbit';
 
@@ -61,6 +63,8 @@ import {
 } from '@/ship/FlightModel';
 import { EXHAUST_VELOCITY_KMS, PROBE_TANK_CAPACITY_KG, Propellant, START_FILL } from '@/ship/propellant'; // [v4-fuel]
 import { CARGO_CAPACITY_KG, Cargo } from '@/ship/cargo'; // [v4-mining]
+import { ShipState } from '@/ship/ShipState'; // [v5]
+import type { ShipStats } from '@/ship/shipStats'; // [v5]
 
 /**
  * Orbits run at 1:1 with the ship.
@@ -176,6 +180,38 @@ function litWeight(lit: number): number {
   return Math.min(1, lit / MIN_ARRIVAL_ILLUMINATION) * 0.9 + 0.1;
 }
 
+/** [v5] The start search: radius and cap of the first sample, the group scored at once, the wider searches. */
+const START_SEARCH_RADIUS_LY = 260;
+const START_SEARCH_CAP = 96;
+const START_GROUP = 24;
+const START_WIDER_SEARCHES = 3;
+
+/** How good an opening a system makes (unchanged from before v5; belts are judged apart). */
+function startScore(sys: StarSystemSpec): number {
+  let score = 0;
+  let bestLit = 0;
+  for (const p of sys.planets) {
+    // Visual interest is worthless if the subject is not lit. Three
+    // quarters of all stars are M dwarfs; one of luminosity 0.0019 leaves
+    // a world at 2 AU receiving a two-thousandth of Earth's sunlight, and
+    // the opening frame comes out genuinely, physically black. Weight
+    // every body by what actually reaches it.
+    const lit = illumination(sys, p);
+    bestLit = Math.max(bestLit, lit);
+    let s = 1;
+    if (p.bands) s += 3;
+    if (p.rings) s += 5;
+    if (p.atmosphere) s += 2;
+    if (p.ocean) s += 2;
+    s += Math.min(p.moons.length, 3);
+    score += s * litWeight(lit);
+  }
+  if (sys.planets.length < 3) score -= 6;
+  // Reject outright: an unlit system is not a place, it is a black screen.
+  if (bestLit < MIN_ARRIVAL_ILLUMINATION) score -= 100;
+  return score;
+}
+
 export class Universe implements GameModule {
   readonly name = 'universe';
 
@@ -194,8 +230,17 @@ export class Universe implements GameModule {
   /** [v4-mining] The probe's hold. Its mass is handed to the flight model every update. */
   readonly cargo = new Cargo(CARGO_CAPACITY_KG);
 
+  /**
+   * [v5] What is installed, and the numbers that follow (DESIGN-1 §5.2). Every
+   * change sizes the hold and the tank on the same call; a tank attached later
+   * is sized as it is attached (FlightModel.onAttachPropellant).
+   */
+  readonly ship = new ShipState((s) => this.fitShip(s));
+
   /** Simulated orbital time in seconds. Advances at ORBIT_TIME_SCALE. */
   private orbitTime = 0;
+  /** Play time: simulated seconds spent in flight. Never reset by a system change. */
+  private playTime = 0;
 
   /**
    * The clock every body's position is a function of. The local chart needs it
@@ -203,6 +248,15 @@ export class Universe implements GameModule {
    */
   get orbitSeconds(): number {
     return this.orbitTime;
+  }
+
+  /** Continuous play time in simulated seconds; see game/playClock.ts. */
+  get playSeconds(): number {
+    return this.playTime;
+  }
+
+  setPlaySeconds(s: number): void {
+    this.playTime = Number.isFinite(s) && s >= 0 ? s : 0;
   }
 
   /**
@@ -282,9 +336,17 @@ export class Universe implements GameModule {
 
   constructor(private readonly options: UniverseOptions = {}) {
     this.seed = options.seed ?? DEFAULT_UNIVERSE_SEED;
+    // [v5] Every tank the ship carries has the fit's base capacity, from the moment it is attached.
+    this.flight.onAttachPropellant = (p) => p.setBaseCapacity(this.ship.stats.tankBaseCapacityKg);
     // [v4-fuel] The probe carries its tank, opening at START_FILL [v4-mining]:
     // the belt is where the rest comes from.
     this.flight.attachPropellant(new Propellant(PROBE_TANK_CAPACITY_KG, START_FILL), EXHAUST_VELOCITY_KMS);
+  }
+
+  /** [v5] The fit changed: the hold and the tank (if one is attached) take its sizes now. */
+  private fitShip(s: ShipStats): void {
+    this.cargo.setCapacity(s.cargoCapacityKg);
+    this.flight.propellant?.setBaseCapacity(s.tankBaseCapacityKg);
   }
 
   // -------------------------------------------------------------------------
@@ -388,6 +450,15 @@ export class Universe implements GameModule {
    * Choose an opening system. Deliberately biased: the first thing a player
    * sees decides whether they keep playing, so we reject systems with nothing
    * worth flying to rather than accepting whatever the seed offers first.
+   *
+   * [v5] A new game wakes without a jump drive, so the start is where the
+   * player stays until one is built: it must have an asteroid belt. The 24
+   * nearest candidates are scored as before, skipping those without a belt.
+   * If none of them has one, the rest of the 96 are tried in groups of 24
+   * (the best belted one of the first group that has one); then wider
+   * searches (radius 260·2^k, cap 96·2^k, k = 1…3), each trying the 96
+   * nearest candidates not tried before, in groups of 24. The last resort is
+   * the pick without regard to belts, as before.
    */
   private pickStartSystem(): StarSystemSpec {
     const rng = new Rng(hashSeed(this.seed, 'start'));
@@ -395,43 +466,53 @@ export class Universe implements GameModule {
     const theta = rng.range(0, Math.PI * 2);
     const probe: Vec3 = [r * Math.cos(theta), rng.gaussian(0, 30), r * Math.sin(theta)];
 
-    const stubs = sampleSystemsNear(this.galaxy, probe, 260, 96);
-    let best: StarSystemSpec | null = null;
-    let bestScore = -Infinity;
+    const stubs = sampleSystemsNear(this.galaxy, probe, START_SEARCH_RADIUS_LY, START_SEARCH_CAP);
+    const tried = new Set<string>();
+    /** The pick without regard to belts among the first 24: today's choice, the last resort. */
+    let fallback: StarSystemSpec | null = null;
+    let fallbackScore = -Infinity;
 
-    for (const stub of stubs.slice(0, 24)) {
-      const sys = generateSystem(this.galaxy, stub);
-      let score = 0;
-      let bestLit = 0;
-      for (const p of sys.planets) {
-        // Visual interest is worthless if the subject is not lit. Three
-        // quarters of all stars are M dwarfs; one of luminosity 0.0019 leaves
-        // a world at 2 AU receiving a two-thousandth of Earth's sunlight, and
-        // the opening frame comes out genuinely, physically black. Weight
-        // every body by what actually reaches it.
-        const lit = illumination(sys, p);
-        bestLit = Math.max(bestLit, lit);
-        let s = 1;
-        if (p.bands) s += 3;
-        if (p.rings) s += 5;
-        if (p.atmosphere) s += 2;
-        if (p.ocean) s += 2;
-        s += Math.min(p.moons.length, 3);
-        score += s * litWeight(lit);
+    /** The best belted system of `group`, or null; every system scored is remembered as tried. */
+    const bestBelted = (group: readonly StarSystemStub[], keepFallback: boolean): StarSystemSpec | null => {
+      let best: StarSystemSpec | null = null;
+      let bestScore = -Infinity;
+      for (const stub of group) {
+        tried.add(stub.id);
+        const sys = generateSystem(this.galaxy, stub);
+        const score = startScore(sys);
+        if (keepFallback && score > fallbackScore) {
+          fallbackScore = score;
+          fallback = sys;
+        }
+        if (sys.hasAsteroidBelt && score > bestScore) {
+          bestScore = score;
+          best = sys;
+        }
       }
-      if (sys.planets.length < 3) score -= 6;
-      // Reject outright: an unlit system is not a place, it is a black screen.
-      if (bestLit < MIN_ARRIVAL_ILLUMINATION) score -= 100;
-      if (score > bestScore) {
-        bestScore = score;
-        best = sys;
+      return best;
+    };
+
+    for (let i = 0; i < stubs.length; i += START_GROUP) {
+      const found = bestBelted(stubs.slice(i, i + START_GROUP), i === 0);
+      if (found) return found;
+    }
+    // None of the 96 has a belt. A larger radius with the same cap would
+    // return the same 96 nearest, so the cap grows with it.
+    for (let k = 1; k <= START_WIDER_SEARCHES; k++) {
+      const scale = 2 ** k;
+      const wider = sampleSystemsNear(this.galaxy, probe, START_SEARCH_RADIUS_LY * scale, START_SEARCH_CAP * scale)
+        .filter((s) => !tried.has(s.id))
+        .slice(0, START_SEARCH_CAP);
+      for (let i = 0; i < wider.length; i += START_GROUP) {
+        const found = bestBelted(wider.slice(i, i + START_GROUP), false);
+        if (found) return found;
       }
     }
 
     // sampleSystemsNear is guaranteed non-empty for a probe inside the disc,
     // but fall back rather than throw — an empty sky is recoverable, a crash
     // on boot is not.
-    return best ?? generateSystem(this.galaxy, stubs[0]!);
+    return fallback ?? generateSystem(this.galaxy, stubs[0]!);
   }
 
   // -------------------------------------------------------------------------
@@ -688,6 +769,7 @@ export class Universe implements GameModule {
 
     simSlices(dt, this.simRate, this.slices);
     this.simulatedSeconds = this.slices.count * this.slices.slice;
+    this.playTime += playAdvance(modes.base, this.simulatedSeconds);
     for (let i = 0; i < this.slices.count; i++) {
       const h = this.slices.slice;
       // [v4-mining] Guidance runs at the START of its slice: the world (orbit

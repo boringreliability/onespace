@@ -17,7 +17,7 @@ import { newestOf } from './store';
 function saveAt(revision: number, wallMs: number): SaveV1 {
   const s = structuredClone(golden) as unknown as SaveV1;
   s.revision = revision;
-  s.savedAt = { wallMs, orbitSeconds: s.savedAt.orbitSeconds };
+  s.savedAt = { wallMs, orbitSeconds: s.savedAt.orbitSeconds, playSeconds: 0 };
   return s;
 }
 

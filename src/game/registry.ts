@@ -65,6 +65,7 @@ import { Pause } from '@/ui/Pause';
 import { Hints } from '@/ui/Hints';
 import { Emergency } from '@/game/Emergency'; // [v4-fuel]
 import { Mining } from '@/game/Mining'; // [v4-mining]
+import { Printer } from '@/game/Printer'; // [v5] plan 1 task 4
 import type { Resource } from '@/gen/belt'; // [v4-resources] plan 6 task 2: the beam's choice in the save
 import { ActionFeed } from '@/game/ActionFeed'; // [v4-mining] plan 5
 import { Resources, registerResourcesShots } from '@/ui/Resources'; // [v4-resources] plan 6 task 4
@@ -293,8 +294,8 @@ class ReviewGuard implements GameModule {
     // [v4-resources] The resources screen is flight paused: the HUD (and its
     // log, where JETTISONED is read) stays up, still, behind the sheet.
     const flightMode = modes.base === 'flight' || modes.base === 'map' || modes.base === 'review' || modes.base === 'resources';
-    // [v4-mining] plan 5: the action block's shots are HUD shots too; [v4-resources] plan 6: and the beam's choice.
-    const hudShot = shot === 'hud-full' || shot === 'hud-beam-choice' || (shot?.startsWith('hud-actions-') ?? false);
+    // [v4-mining] plan 5: the action block's shots are HUD shots too; [v4-resources] plan 6: and the beam's choice; [v5] plan 1 task 8: and the PRINT rows.
+    const hudShot = shot === 'hud-full' || shot === 'hud-beam-choice' || shot === 'hud-printing' || (shot?.startsWith('hud-actions-') ?? false);
     this.hud.setVisible((!owned || hudShot) && !this.mapOpen && flightMode);
     // [v4-resources] Behind the resources sheet the HUD sleeps, so its CARGO
     // block and action rows would stand still and contradict the sheet after a
@@ -490,7 +491,9 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   });
   const belt = new Belt({ universe, worldState });
   await engine.add(belt);
-  const cruise = new Cruise({ universe, belt });
+  // [v5] plan 1 task 9: the first rock at a field follows the beam; Mining is
+  // built below, so read late (only at an arrival).
+  const cruise: Cruise = new Cruise({ universe, belt, beam: () => mining.beamResource });
   await engine.add(cruise);
   // [v2-p4] L: auto-land / auto-orbit. After Pilot (it overwrites the command
   // Pilot copied from the stick) and after Cruise (which also reads L).
@@ -538,7 +541,8 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
 
   // --- v2 phase 1, track D: J, pause, recovery, NAV ADVISORY -----------------
   // J reads the galaxy chart's selection; the chart only exists from here on.
-  pilot.attachJump(map.ui, warp);
+  // [v5] And the ship: J refuses without a jump drive (read at each key press).
+  pilot.attachJump(map.ui, warp, universe.ship);
   progress(0.865, 'arming the recovery beacon');
   // [v4-save] The one writer, made below once Emergency and Mining exist; the
   // paying code paths reach it through this late-bound hook (R2).
@@ -567,14 +571,35 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   // Cruise and the emergency exit; its in-range flag drives the 'mine' hint.
   const mining = new Mining({ universe, belt, worldState, targeting, cruise, warp });
   await engine.add(mining);
+  // [v5] plan 1 task 4: the printer, on the play clock. After Mining, so a
+  // CARGO BAY finished this frame is read by Mining's bar on the next one.
+  // Task 8: the resources screen's Enter starts a build. Task 5: a paid
+  // build goes to the WAL at once (onPaid), and the save holds the builds.
+  const printer = new Printer({ universe, onPaid: () => saveGame?.criticalActions() });
+  await engine.add(printer);
+  // [v5] plan 1 task 6: the first jump drive goes in the logbook. upsert keeps
+  // one entry however many times the event comes.
+  bus.on('build:finished', ({ recipe }) => {
+    if (recipe !== 'jump-drive') return;
+    shipLog.upsert({
+      key: 'drive:built',
+      kind: 'note',
+      system: universe.system.name,
+      title: 'JUMP DRIVE BUILT',
+      body: [`built in ${universe.system.name} · range ${Math.round(universe.ship.stats.jumpRangeLy)} ly`],
+    });
+  });
   // [v4-resources] plan 6 task 4: I opens the hold, O jettisons, Enter sets the
   // beam. After Mining (opening ends its extraction), ahead of the feed. Refused
-  // while Emergency's choice menu is up (IN EMERGENCY).
-  const resources = new Resources({ universe, mining, cruise, warp, recovery, emergency });
+  // while Emergency's choice menu is up (IN EMERGENCY). [v5] plan 1 task 8: BUILD
+  // asks the printer (start, its refusal, its slots), after it in the order.
+  // [v5] plan 1 task 9: and the canvas, re-locked when the screen closes.
+  const resources = new Resources({ universe, mining, cruise, warp, recovery, emergency, printer, canvas: engine.renderer.domElement });
   await engine.add(resources);
   // [v4-mining] plan 5: the HUD's action block and VEL's mining tone, from this
   // frame's Mining (so after it; Instruments runs before Mining exists).
-  await engine.add(new ActionFeed({ hud, mining, targeting }));
+  // [v5] plan 1 task 8: and the PRINT rows, from the printer's slots.
+  await engine.add(new ActionFeed({ hud, mining, targeting, printer }));
   // [v4-mining] plan 5 task 6: the beam, its glow and pebbles, from this frame's
   // operations (after Mining); the Belt carries them along with the field.
   const miningBeams = new MiningBeams({ mining, universe, belt });
@@ -584,7 +609,8 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   progress(0.87, 'opening the logbook vault');
   saveGame = new SaveGame({
     // [v4-resources] plan 6 task 2: the beam's choice is saved (beamResource) and loaded back (setBeamResource).
-    world: { universe, worldState, shipLog, emergency, journal, cruise, input: engine.input, beamResource: () => mining.beamResource, setBeamResource: (r: Resource) => mining.setBeamResource(r) },
+    // [v5] plan 1 task 5: the printer's builds are saved and loaded back (printer).
+    world: { universe, worldState, shipLog, emergency, journal, cruise, input: engine.input, beamResource: () => mining.beamResource, setBeamResource: (r: Resource) => mining.setBeamResource(r), printer },
     store: boot.store,
     wal,
     lock: boot.lock,
@@ -594,7 +620,7 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   });
   await engine.add(saveGame);
   // The same world, for applySave: what the save holds goes back into these.
-  const saveWorld = { universe, worldState, shipLog, emergency, journal, cruise, input: engine.input, beamResource: () => mining.beamResource, setBeamResource: (r: Resource) => mining.setBeamResource(r) };
+  const saveWorld = { universe, worldState, shipLog, emergency, journal, cruise, input: engine.input, beamResource: () => mining.beamResource, setBeamResource: (r: Resource) => mining.setBeamResource(r), printer };
   // [v4-save] Task 6: put the save back and continue it — before flight starts,
   // so revisions go on and nothing the boot queued saves the opening world.
   const notices: string[] = [...boot.notices];

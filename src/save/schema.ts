@@ -26,10 +26,17 @@
  *
  * Formats:
  *  - 1 (`SaveV1Schema`, sub-plan 3): read only by `migrate`, before the lift.
- *  - 2 (`SaveV2Schema`, CURRENT, sub-plan 6): format 1 plus the cargo action
+ *  - 2 (`SaveV2Schema`, sub-plan 6): format 1 plus the cargo action
  *    `jettison` (one resource, kg) and `ship.beamResource` (the resource the
- *    mining beam takes). `Save` and `ActionEntry` are format 2 — what the rest
- *    of the code means by "a save".
+ *    mining beam takes). Read only by `migrate`, before the lift.
+ *  - 3 (`SaveV3Schema`, CURRENT, v5 sub-plan 1): format 2 plus
+ *    `savedAt.playSeconds` and, in `ship`, `installed`, `inheritedDrive`,
+ *    `parts`, `knownRecipes` and `builds`; the journal source `build`
+ *    (BuildAction / BuildResult) and the checkpoint's optional `build` nets.
+ *    `Save` and `ActionEntry` are format 3 — what the rest of the code means
+ *    by "a save". The objects format 3 brought in are CLOSED (`closed`): an
+ *    unknown key in them is `invalid`, not a newer build's field, and so is
+ *    a ship that does not hang together (consistency.ts).
  *
  * The "Mirrors X" schemas are held to their runtime types by
  * schemaDrift.test.ts (type level in `tsc`, and real outputs at runtime).
@@ -39,7 +46,11 @@
 // locale (~260 kB minified); `* as z` lets the bundler drop them.
 import * as z from 'zod';
 
-export const CURRENT_FORMAT = 2;
+import { PART_IDS, PRINT_IDS } from '@/ship/recipes';
+import { THING_IDS } from '@/ship/shipStats';
+import { shipConsistencyIssues } from './consistency';
+
+export const CURRENT_FORMAT = 3;
 
 // --- primitives --------------------------------------------------------------
 
@@ -224,12 +235,9 @@ function entry<S extends string, P extends z.ZodType>(source: S, payload: P) {
   return z.strictObject({ seq: z.number().int().min(1), source: z.literal(source), payload, ...clocks });
 }
 
-/**
- * The action entry union over one format's cargo actions; every other source
- * is the same in format 1 and 2.
- */
-function actionEntrySchema<C extends z.ZodType>(cargoAction: C) {
-  return z.discriminatedUnion('source', [
+/** The entries every format has, over one format's cargo actions. Frozen (R4). */
+function sharedEntries<C extends z.ZodType>(cargoAction: C) {
+  return [
     /** `propellant:action`. */
     /** R7: `tankDeltaKg` is signed — negative for a spend, positive for a refund or a gain. */
     entry('propellant', z.strictObject({ action: PropellantActionSchema, ok: z.boolean(), kg: amount, tankDeltaKg: num })),
@@ -250,36 +258,155 @@ function actionEntrySchema<C extends z.ZodType>(cargoAction: C) {
     ),
     /** Unannounced burns, aggregated once per save so the tank's books balance. */
     entry('thrust', z.strictObject({ kg: amount })),
-    /**
-     * The oldest entries, compacted (MAX_ACTIONS). R8: it carries the NET effect
-     * of everything it absorbed, so replaying [checkpoint, …rest] recomputes the
-     * same ship as replaying the full log (src/save/replay.ts).
-     */
-    entry(
-      'checkpoint',
-      z.strictObject({
-        upToSeq: count,
-        /** Signed change to the tank's mass. */
-        tankNetKg: num,
-        /** Signed change to the capacity loss (cannibalizations up, repairs down). */
-        capacityLossNetFrac: num,
-        /** Signed change to the hold, per resource. */
-        cargoNetKg: perResource(num),
-        /** Depletion added, per asteroid id. */
-        minedByAsteroid: asteroidRecord(perResource(amount)),
-        emergency: z.strictObject({ cannibalize: count, cannibalizeCargo: count, beacon: count }),
-        /** The latest cannibalization's timesUsed in what was folded (carried over). */
-        lastCannibalizeTimesUsed: count,
-      }),
-    ),
+  ] as const;
+}
+
+/**
+ * The checkpoint's fields in formats 1 and 2 (frozen, R4). The oldest
+ * entries, compacted (MAX_ACTIONS). R8: it carries the NET effect of
+ * everything it absorbed, so replaying [checkpoint, …rest] recomputes the same
+ * ship as replaying the full log (src/save/replay.ts).
+ */
+const CHECKPOINT_FIELDS = {
+  upToSeq: count,
+  /** Signed change to the tank's mass. */
+  tankNetKg: num,
+  /** Signed change to the capacity loss (cannibalizations up, repairs down). */
+  capacityLossNetFrac: num,
+  /** Signed change to the hold, per resource. */
+  cargoNetKg: perResource(num),
+  /** Depletion added, per asteroid id. */
+  minedByAsteroid: asteroidRecord(perResource(amount)),
+  emergency: z.strictObject({ cannibalize: count, cannibalizeCargo: count, beacon: count }),
+  /** The latest cannibalization's timesUsed in what was folded (carried over). */
+  lastCannibalizeTimesUsed: count,
+};
+
+/**
+ * The action entry union of formats 1 and 2, over one format's cargo actions;
+ * every other source is the same in both.
+ */
+function actionEntrySchema<C extends z.ZodType>(cargoAction: C) {
+  return z.discriminatedUnion('source', [
+    ...sharedEntries(cargoAction),
+    entry('checkpoint', z.strictObject(CHECKPOINT_FIELDS)),
   ]);
 }
 
 /** Format 1's action entries (read only by `migrate`, before its lift). */
 const ActionEntrySchemaV1 = actionEntrySchema(CargoActionSchemaV1);
 
-/** The current format's action entries: the save, the WAL and the journal. */
-export const ActionEntrySchema = actionEntrySchema(CargoActionSchema);
+/** Format 2's action entries (read only by `migrate`, before its lift). Frozen (R4). */
+const ActionEntrySchemaV2 = actionEntrySchema(CargoActionSchema);
+
+// --- format 3: the ship's fit, parts and builds (v5 sub-plan 1) ---------------
+
+/**
+ * A closed object: an own key outside its shape — "__proto__" included — is a
+ * bad VALUE, not a newer build's field. Zod's strict object reports such a key
+ * as `unrecognized_keys`, which `migrate` reads as `newer-build` (R4); the
+ * objects format 3 brought in are whitelists of ids and are checked here
+ * first, so an unknown key in them is `invalid`. Also refuses what is not a
+ * plain object (an array, null) before the shape is read.
+ */
+function closed<T extends z.ZodObject>(obj: T) {
+  const keys = new Set(Object.keys(obj.shape));
+  return z
+    .custom<z.input<T>>(
+      (raw) =>
+        typeof raw === 'object' && raw !== null && !Array.isArray(raw) && Object.keys(raw).every((k) => keys.has(k)),
+      { error: () => `expected an object with only the keys ${[...keys].join(', ')}` },
+    )
+    .pipe(obj as unknown as z.ZodType<z.output<T>, z.input<T>>);
+}
+
+/** Record<K, T> over a fixed id list: every id, nothing else, as a closed object. */
+function closedRecord<K extends string, T extends z.ZodType>(ids: readonly K[], value: T) {
+  const shape = Object.fromEntries(ids.map((id) => [id, value])) as Record<K, T>;
+  return closed(z.strictObject(shape));
+}
+
+/**
+ * A discriminated union whose options are closed objects (see `closed`): an
+ * unknown key beside a known discriminator value is `invalid`. An unknown
+ * value is left to the union (an invalid value, too).
+ */
+function closedUnion<U extends z.ZodType & { readonly options: readonly z.ZodObject[] }>(union: U, discriminator: string) {
+  const keysOf = new Map<unknown, Set<string>>();
+  for (const o of union.options) {
+    const lit = o.shape[discriminator] as z.ZodLiteral;
+    for (const v of lit.values) keysOf.set(v, new Set(Object.keys(o.shape)));
+  }
+  return z
+    .custom<z.input<U>>(
+      (raw) => {
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return false;
+        const keys = keysOf.get((raw as Record<string, unknown>)[discriminator]);
+        return !keys || Object.keys(raw).every((k) => keys.has(k));
+      },
+      { error: () => 'expected a known action with only its own keys' },
+    )
+    .pipe(union as unknown as z.ZodType<z.output<U>, z.input<U>>);
+}
+
+export const PrintIdSchema = z.enum(PRINT_IDS);
+export const PartIdSchema = z.enum(PART_IDS);
+
+/** An integer of either sign (a checkpoint's net count). */
+const signedCount = z.number().int();
+
+/** Mirrors `BuildAction` (src/ship/cargo.ts). `count` is a whole number ≥ 1 (cargo.ts refuses anything else). */
+const BuildActionUnion = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('build-start'), recipe: PrintIdSchema }),
+  z.strictObject({ kind: z.literal('build-finish'), recipe: PrintIdSchema }),
+  z.strictObject({ kind: z.literal('jettison-part'), part: PartIdSchema, count: z.number().int().min(1) }),
+]);
+const BuildActionSchema = closedUnion(BuildActionUnion, 'kind');
+
+/** Mirrors `BuildResult` (src/ship/cargo.ts). */
+const BuildResultSchema = closed(
+  z.strictObject({
+    ok: z.boolean(),
+    partsOut: count,
+    kgOut: amount,
+    reason: z.enum(['unknown', 'insufficient', 'hold-full', 'empty', 'invalid']).optional(),
+  }),
+);
+
+/**
+ * A checkpoint's net effect on building (format 3, OPTIONAL: absent = all
+ * zero, so a format 2 checkpoint is lifted unchanged). Signed counts per part,
+ * thing and print id; raw kg paid into builds per resource (≥ 0).
+ */
+const CheckpointBuildSchema = closed(
+  z.strictObject({
+    partsNet: closedRecord(PART_IDS, signedCount),
+    installedNet: closedRecord(THING_IDS, signedCount),
+    buildingNet: closedRecord(PRINT_IDS, signedCount),
+    spentKg: closedRecord(['ice', 'metal', 'silicate', 'rare'] as const, amount),
+  }),
+);
+
+/** The current format's action entries (format 3): the save, the WAL and the journal. */
+export const ActionEntrySchema = z.discriminatedUnion('source', [
+  ...sharedEntries(CargoActionSchema),
+  entry('checkpoint', z.strictObject({ ...CHECKPOINT_FIELDS, build: CheckpointBuildSchema.optional() })),
+  /** `build:action` (only `result.ok` is logged). */
+  entry('build', closed(z.strictObject({ action: BuildActionSchema, result: BuildResultSchema }))),
+]);
+
+/** Every source an action entry of this build can have (the WAL's test for a newer build's entry). */
+export const ACTION_SOURCES: readonly string[] = Object.freeze(ActionEntrySchema.options.map((o) => o.shape.source.value));
+
+const kindsOf = (options: readonly z.ZodObject[]): readonly string[] =>
+  Object.freeze(options.flatMap((o) => [...(o.shape.kind as z.ZodLiteral).values].map(String)));
+
+/** Every `payload.action.kind` this build knows, per source that has one. */
+export const ACTION_KINDS: Readonly<Record<'propellant' | 'cargo' | 'build', readonly string[]>> = Object.freeze({
+  propellant: kindsOf(PropellantActionSchema.options),
+  cargo: kindsOf(CargoActionSchema.options),
+  build: kindsOf(BuildActionUnion.options),
+});
 
 export type ActionEntry = z.infer<typeof ActionEntrySchema>;
 
@@ -354,12 +481,60 @@ export const SaveV2Schema = z
     }),
     log: LogSchema,
     world: WorldSchema,
-    actions: z.array(ActionEntrySchema),
+    actions: z.array(ActionEntrySchemaV2),
   })
   .refine(inOwnUniverse, otherUniverse());
 
+/** Mirrors `SavedBuild` (src/game/Printer.ts): one build in a printer, play seconds left. */
+const SavedBuildSchema = closed(z.strictObject({ recipe: PrintIdSchema, remainingS: amount }));
+
+/**
+ * Format 3, the current one (v5 sub-plan 1): format 2 plus the play clock
+ * (`savedAt.playSeconds`) and the ship's fit, parts, known recipes and
+ * builds; the `build` journal source and the checkpoint's optional `build`.
+ * The ship must hang together (`shipConsistencyIssues`, consistency.ts): the
+ * end state only, never how something was acquired (D43).
+ */
+export const SaveV3Schema = z
+  .strictObject({
+    format: z.literal(3),
+    saveId: z.uuid(),
+    universeId,
+    revision: z.number().int().min(1),
+    savedAt: z.strictObject({ ...clocks, playSeconds: amount }),
+    player: PlayerSchema,
+    ship: z.strictObject({
+      propellant: PropellantStateSchema,
+      cargo: perResource(amount),
+      emergencyTimesUsed: count,
+      beamResource: ResourceSchema,
+      /** How many of each thing is installed (the five thing ids, all of them). */
+      installed: closedRecord(THING_IDS, count),
+      /** The drive a v4 save inherits (the lift sets it); a new game has none. */
+      inheritedDrive: z.boolean(),
+      /** Whole parts in the hold (the three part ids, all of them). */
+      parts: closedRecord(PART_IDS, count),
+      /** The printable recipes the ship knows: print ids, each once. */
+      knownRecipes: z
+        .array(PrintIdSchema)
+        .refine((ids) => new Set(ids).size === ids.length, { message: 'a recipe is known twice' }),
+      /** The builds in the printers, in slot order. */
+      builds: z.array(SavedBuildSchema),
+    }),
+    log: LogSchema,
+    world: WorldSchema,
+    actions: z.array(ActionEntrySchema),
+  })
+  .refine(inOwnUniverse, otherUniverse())
+  .superRefine((s, ctx) => {
+    for (const message of shipConsistencyIssues(s.ship)) ctx.addIssue({ code: 'custom', message, path: ['ship'] });
+  });
+
 /** A save in the current format: what the rest of the code means by "a save". */
-export type Save = z.infer<typeof SaveV2Schema>;
+export type Save = z.infer<typeof SaveV3Schema>;
+
+/** A format-2 save, as `SaveV2Schema` reads it. Only `migrate` (before its lift) and its tests deal in these. */
+export type SaveFormat2 = z.infer<typeof SaveV2Schema>;
 
 /** A format-1 save, as `SaveV1Schema` reads it. Only `migrate` (before its lift) and its tests deal in these. */
 export type SaveFormat1 = z.infer<typeof SaveV1Schema>;

@@ -11,6 +11,12 @@
  * Mining.update makes. Stands down while a review shot owns the scene, so the
  * shot's own rows survive. Allocates nothing per frame (actionRows reuses its
  * rows; the status callback is bound once).
+ *
+ * [v5] plan 1 task 8: and `hud.setPrintRows(...)` — one PRINT row per printer
+ * slot, the words `printStatusText` gives (the screen's printer lines read the
+ * same), from `printer.slots()` every frame. The rows are reused
+ * (PrintRowsBuffer). Without a printer, or a HUD without PRINT rows, nothing
+ * is drawn.
  */
 
 import type { GameModule } from '@/core/Engine';
@@ -19,11 +25,16 @@ import type { ActionState, MiningKind } from '@/game/Mining';
 import type { Resource } from '@/gen/belt';
 import type { Hud } from '@/ui/Hud';
 import { actionRows } from '@/ui/actionRows';
+import type { PrinterView } from '@/game/Printer';
+import { PrintRowsBuffer } from '@/ui/printRows';
 
 export interface ActionFeedOptions {
-  readonly hud: Pick<Hud, 'setActions' | 'setSpeedOk'>;
+  /** `setPrintRows` optional: a HUD without PRINT rows gets none. */
+  readonly hud: Pick<Hud, 'setActions' | 'setSpeedOk'> & Partial<Pick<Hud, 'setPrintRows'>>;
   readonly mining: { status(kind: MiningKind): ActionState; readonly speedOk: boolean; readonly beamResource: Resource };
   readonly targeting: { readonly targetId: string | null };
+  /** `Printer` satisfies it. Optional: without one there are no PRINT rows. */
+  readonly printer?: { slots(): readonly PrinterView[] };
 }
 
 export class ActionFeed implements GameModule {
@@ -31,6 +42,7 @@ export class ActionFeed implements GameModule {
 
   private readonly opts: ActionFeedOptions;
   private readonly status: (kind: MiningKind) => ActionState;
+  private readonly prints = new PrintRowsBuffer();
 
   constructor(opts: ActionFeedOptions) {
     this.opts = opts;
@@ -44,5 +56,7 @@ export class ActionFeed implements GameModule {
     hud.setActions(actionRows(this.status, mining.beamResource));
     const id = targeting.targetId;
     hud.setSpeedOk(id !== null && id.startsWith('ast:') ? mining.speedOk : null);
+    const printer = this.opts.printer;
+    if (printer && hud.setPrintRows) hud.setPrintRows(this.prints.rowsFor(printer.slots()));
   }
 }

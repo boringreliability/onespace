@@ -551,7 +551,8 @@ export class FlightModel {
   /**
    * The tank thrust draws on, or null. Null is v3: no mass response, no
    * consumption, the step bit-for-bit unchanged (R3). Set via
-   * `attachPropellant`; the tank itself is only changed through consume().
+   * `attachPropellant`; here the tank is only changed through consume() (its
+   * size is set by the ship's fit, through setBaseCapacity).
    */
   private _propellant: Propellant | null = null;
   /** Effective exhaust velocity of the attached tank, km/s. */
@@ -588,11 +589,19 @@ export class FlightModel {
     return this._thrustStarved;
   }
 
+  /**
+   * [v5] Called with every tank attached (never with null), before
+   * `attachPropellant` returns. The ship's fit sizes the tank here (Universe),
+   * so a save restored straight after attaching clamps to the right tank.
+   */
+  onAttachPropellant: ((p: Propellant) => void) | null = null;
+
   /** Attach a tank (or detach with `null`) and its exhaust velocity, km/s. */
   attachPropellant(p: Propellant | null, exhaustKmS: number): void {
     this._propellant = p;
     this.exhaustKmS = Number.isFinite(exhaustKmS) && exhaustKmS > 0 ? exhaustKmS : 0;
     this._thrustStarved = false;
+    if (p !== null) this.onAttachPropellant?.(p);
   }
   // --- end [v4-fuel] -----------------------------------------------------------
 
