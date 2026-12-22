@@ -46,7 +46,7 @@ beforeAll(async () => {
 });
 
 /** The verbatim text; also checked against the module's constant where that exists. */
-const NO_JUMP_DRIVE = 'NO JUMP DRIVE';
+const NO_JUMP_DRIVE = 'NO JUMP DRIVE — PRINT ONE: I';
 
 function needNoDriveText(): string {
   if (gateMod.NO_JUMP_DRIVE_TEXT === undefined) throw new Error('src/game/jumpGate.ts does not export NO_JUMP_DRIVE_TEXT yet');

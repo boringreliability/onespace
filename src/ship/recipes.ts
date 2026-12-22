@@ -124,19 +124,15 @@ export const ITEM_NAME: Readonly<Record<Resource | PartId, string>> = Object.fre
   coil: 'COIL',
 });
 
-/** Short names: SILICATE always, CIRCUIT only in a three-item price. */
-const SHORT_NAME: Partial<Record<Resource | PartId, string>> = { silicate: 'SIL', circuit: 'CIR' };
 
 /**
- * The price as one short line (≤ 20 characters): `400 METAL`,
- * `3 FRAME + 1 CIRCUIT`, `4 FRAME 2 CIR 1 COIL`; refine is `ICE → PROPELLANT`.
+ * The price as one short line (≤ 24 characters): `400 METAL`,
+ * `3 FRAME + 1 CIRCUIT`, `4 FRAME 2 CIRCUIT 1 COIL`; SILICATE is `SIL`; refine is `ICE → PROPELLANT`.
  */
 export function costText(r: Recipe): string {
   if (r.id === 'refine') return 'ICE → PROPELLANT';
-  const three = r.cost.length >= 3;
-  const name = (item: Resource | PartId): string =>
-    item === 'silicate' || (three && item === 'circuit') ? SHORT_NAME[item]! : ITEM_NAME[item];
-  return r.cost.map((c) => `${c.n} ${name(c.item)}`).join(three ? ' ' : ' + ');
+  const name = (item: Resource | PartId): string => (item === 'silicate' ? 'SIL' : ITEM_NAME[item]);
+  return r.cost.map((c) => `${c.n} ${name(c.item)}`).join(r.cost.length >= 3 ? ' ' : ' + ');
 }
 
 /** The logbook key of the first jump drive's note (one entry, however often it comes). */

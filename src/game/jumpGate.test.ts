@@ -4,7 +4,7 @@
  * `src/game/jumpGate.ts` is the single answer to "may this ship jump there?",
  * asked by `J`, the chart's Enter and `MapMode.jump`:
  *
- *   NO_JUMP_DRIVE_TEXT = 'NO JUMP DRIVE'; NO_DRIVE_CELL_TEXT = 'NO DRIVE';
+ *   NO_JUMP_DRIVE_TEXT = 'NO JUMP DRIVE — PRINT ONE: I'; NO_DRIVE_CELL_TEXT = 'NO DRIVE';
  *   outOfRangeText(rangeLy) → `OUT OF RANGE — ${Math.round(rangeLy)} LY`;
  *   ALWAYS_IN_RANGE = 3;
  *   nearestSystemIds(charted, origin, originId, n = ALWAYS_IN_RANGE): string[]
@@ -82,8 +82,8 @@ const dist = (a: Vec3T, b: Vec3T): number => Math.hypot(a[0] - b[0], a[1] - b[1]
 // -----------------------------------------------------------------------------
 
 describe('jumpGate — the texts and the number (verbatim from the plan)', () => {
-  it("Given the module, Then NO_JUMP_DRIVE_TEXT is 'NO JUMP DRIVE' and NO_DRIVE_CELL_TEXT is 'NO DRIVE'", () => {
-    expect(need('NO_JUMP_DRIVE_TEXT')).toBe('NO JUMP DRIVE');
+  it("Given the module, Then NO_JUMP_DRIVE_TEXT is 'NO JUMP DRIVE — PRINT ONE: I' and NO_DRIVE_CELL_TEXT is 'NO DRIVE'", () => {
+    expect(need('NO_JUMP_DRIVE_TEXT')).toBe('NO JUMP DRIVE — PRINT ONE: I');
     expect(need('NO_DRIVE_CELL_TEXT')).toBe('NO DRIVE');
   });
 
@@ -107,20 +107,20 @@ describe('jumpGate — without a drive nothing is in reach', () => {
     expect(gate({ hasJumpDrive: false, rangeLy: 0, distanceLy: 3 })).toEqual({
       ok: false,
       reason: 'no-drive',
-      text: 'NO JUMP DRIVE',
+      text: 'NO JUMP DRIVE — PRINT ONE: I',
     });
   });
 
   it('Given no jump drive, When one of the three nearest is asked, Then it is still no-drive (the nearest are for a ship WITH a drive)', () => {
     const r = gate({ hasJumpDrive: false, rangeLy: 0, distanceLy: 2, systemId: 'b', nearest: ['a', 'b', 'c'] });
-    expect(r).toEqual({ ok: false, reason: 'no-drive', text: 'NO JUMP DRIVE' });
+    expect(r).toEqual({ ok: false, reason: 'no-drive', text: 'NO JUMP DRIVE — PRINT ONE: I' });
   });
 
   it('Given no jump drive but a range left over (an inconsistent caller), When asked, Then no-drive wins', () => {
     expect(gate({ hasJumpDrive: false, rangeLy: 140, distanceLy: 1 })).toEqual({
       ok: false,
       reason: 'no-drive',
-      text: 'NO JUMP DRIVE',
+      text: 'NO JUMP DRIVE — PRINT ONE: I',
     });
   });
 });

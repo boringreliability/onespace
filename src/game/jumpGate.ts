@@ -8,9 +8,12 @@
  * RANGE_EPSILON_LY of float dust). Pure: no DOM, no state.
  */
 
+import { RESOURCES_KEY } from '@/core/Input';
+
 type Vec3 = readonly [number, number, number];
 
-export const NO_JUMP_DRIVE_TEXT = 'NO JUMP DRIVE';
+/** [v5-1b] Says what is missing and where to get it; the key is the key map's. */
+export const NO_JUMP_DRIVE_TEXT = `NO JUMP DRIVE — PRINT ONE: ${RESOURCES_KEY.replace(/^Key/, '')}`;
 /** The chart's cost cell for a hull without a drive. */
 export const NO_DRIVE_CELL_TEXT = 'NO DRIVE';
 /** How many of the nearest systems a drive always reaches, whatever its range. */

@@ -101,7 +101,7 @@ export interface ResourcesOptions {
     readonly cargo: Cargo | null;
     readonly flight: { readonly propellant: Propellant | null };
     /** [v5] The recipes the ship knows. Optional: without it BUILD is REFINE and REPAIR. */
-    readonly ship?: { readonly known: readonly PrintId[] };
+    readonly ship?: { readonly known: readonly PrintId[]; readonly stats?: { readonly hasJumpDrive: boolean } };
   };
   readonly mining: {
     readonly beamResource: Resource;
@@ -171,6 +171,8 @@ export class Resources implements GameModule {
   private root: HTMLDivElement | null = null;
   private totalEl: HTMLElement | null = null;
   private footEl: HTMLElement | null = null;
+  /** [v5-1b] The goal line under the title. */
+  private goalEl: HTMLElement | null = null;
   private holdRows: HoldRowEls[] = [];
   private colEls: HTMLElement[] = [];
   /** [v5] PARTS under HOLD (heading and lines), the BUILD rows and the printer lines: rebuilt to the view's length. */
@@ -403,6 +405,7 @@ export class Resources implements GameModule {
       part: this.part,
       recipe: this.recipe,
       known: this.known(),
+      hasJumpDrive: universe.ship?.stats?.hasJumpDrive,
       ...(printer ? { refusal: this.refusal, printers: printer.slots() } : {}),
     });
   }
@@ -448,6 +451,10 @@ export class Resources implements GameModule {
     const v = fixed?.view ?? this.liveView();
     const held = fixed?.held ?? this.hold();
     if (this.totalEl) this.totalEl.textContent = v.header;
+    if (this.goalEl) {
+      this.goalEl.textContent = v.goal ?? '';
+      this.goalEl.style.display = v.goal === null ? 'none' : '';
+    }
     if (this.footEl) this.footEl.textContent = v.footer;
     // The column the mark is in is lit (HOLD and BEAM go together).
     this.colEls.forEach((h, i) => h.classList.toggle('is-active', (i === 2) === (v.column === 'build')));
@@ -599,6 +606,11 @@ export class Resources implements GameModule {
     head.append(title, this.totalEl);
     sheet.appendChild(head);
 
+    // [v5-1b] What the ship needs to leave, above everything it can build.
+    this.goalEl = document.createElement('div');
+    this.goalEl.className = 'os-rs-goal';
+    sheet.appendChild(this.goalEl);
+
     // One grid: the hold (mark, name, kg), the beam, then BUILD (mark, label, cost, status).
     const grid = document.createElement('div');
     grid.className = 'os-rs-grid';
@@ -730,6 +742,7 @@ function shotView(
     ...base,
     parts,
     known: PRINT_IDS,
+    hasJumpDrive: (installed['jump-drive'] ?? 0) > 0,
     printers,
     refusal: shotRefusal(base.cargo, parts, base.capacityKg, printers, installed),
   };
@@ -878,6 +891,10 @@ const CSS = /* css */ `
 }
 .os-rs-title { color: var(--amber); font-size: 17px; letter-spacing: 0.2em; }
 .os-rs-total { color: #a7b0b5; font-size: 11px; letter-spacing: 0.12em; white-space: nowrap; }
+.os-rs-goal {
+  margin: -4px 0 18px; color: var(--amber-hi);
+  font-size: 11px; letter-spacing: 0.12em; white-space: pre-wrap;
+}
 .os-rs-grid {
   display: grid;
   /* The kg column has a fixed floor wide enough for 8 000 KG (letter-spacing

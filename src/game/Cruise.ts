@@ -158,6 +158,24 @@ export function lineBlockedBy(ship: Vector3, target: Vector3, body: Vector3, saf
   return perp2 < safeKm * safeKm;
 }
 
+/**
+ * [v5-1b] Does any world (the target aside) stand on the straight line to
+ * `to`? The chart's question before the flight: the drive will skirt it, so
+ * the straight-line time is a floor. The safe sphere is `occluder`'s own.
+ */
+export function courseBlocked(
+  ship: Vector3,
+  to: Vector3,
+  bodies: ReadonlyArray<{ readonly world: Vector3; readonly spec: { readonly radius: number } }>,
+  target: unknown,
+): boolean {
+  for (const b of bodies) {
+    if (b === target) continue;
+    if (lineBlockedBy(ship, to, b.world, b.spec.radius + OCCLUDER_HOLD_MARGIN * holdClearanceKm(b.spec.radius))) return true;
+  }
+  return false;
+}
+
 export class Cruise implements GameModule {
   readonly name = 'cruise';
 

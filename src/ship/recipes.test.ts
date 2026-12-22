@@ -323,8 +323,8 @@ describe('recipes: costText', () => {
     ['cargo-bay', '3 FRAME'],
     ['tank-section', '3 FRAME + 1 CIRCUIT'],
     ['beam-emitter', '2 COIL + 1 CIRCUIT'],
-    ['printer', '4 FRAME 2 CIR 1 COIL'],
-    ['jump-drive', '6 FRAME 4 COIL 4 CIR'],
+    ['printer', '4 FRAME 2 CIRCUIT 1 COIL'],
+    ['jump-drive', '6 FRAME 4 COIL 4 CIRCUIT'],
     ['repair', '600 METAL + 400 SIL'],
     ['refine', 'ICE → PROPELLANT'],
   ];
@@ -333,10 +333,10 @@ describe('recipes: costText', () => {
     expect(need('costText')(row(id))).toBe(text);
   });
 
-  it('Given every row in the table, When costText is asked, Then none is over 20 characters', () => {
+  it('Given every row in the table, When costText is asked, Then none is over 24 characters', () => {
     const text = need('costText');
     const all = need('RECIPES');
     expect(all).toHaveLength(10);
-    for (const r of all) expect(text(r).length, `${r.id}: ${text(r)}`).toBeLessThanOrEqual(20);
+    for (const r of all) expect(text(r).length, `${r.id}: ${text(r)}`).toBeLessThanOrEqual(24);
   });
 });

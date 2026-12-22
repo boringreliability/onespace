@@ -183,7 +183,7 @@ describe('Review Focus 1 — a v4 save (format 2) jumps as before', () => {
     const { stub, charted } = about100Ly(l.u);
     const before = l.u.flight.propellant!.massKg;
     const r = await mapJump(l, charted, stub);
-    expect(logs.map((x) => x.text)).not.toContain('NO JUMP DRIVE');
+    expect(logs.map((x) => x.text)).not.toContain('NO JUMP DRIVE — PRINT ONE: I');
     expect(logs.some((x) => x.text.startsWith('OUT OF RANGE'))).toBe(false);
     expect(logs.map((x) => x.text)).toContain(`JUMP AUTHORISED — ${stub.name}`);
     expect(r).toEqual({ toggled: 1, engaged: 1 });
@@ -204,7 +204,7 @@ describe('a format 3 save without the inherited drive does not jump', () => {
     const before = l.u.flight.propellant!.massKg;
     logs.length = 0;
     const r = await mapJump(l, charted, stub);
-    expect(logs).toEqual([{ text: 'NO JUMP DRIVE', tone: 'warn' }]);
+    expect(logs).toEqual([{ text: 'NO JUMP DRIVE — PRINT ONE: I', tone: 'warn' }]);
     expect(r).toEqual({ toggled: 0, engaged: 0 });
     expect(l.u.flight.propellant!.massKg).toBe(before);
     expect(l.u.system.id).toBe(here);

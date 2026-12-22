@@ -7,7 +7,6 @@
 import {
   CRUISE_DEFAULTS,
   arrivalClearanceKm,
-  cruiseEtaSeconds,
   cruiseTravelSeconds,
   type CruisePhase,
 } from '@/ship/CruiseDrive';
@@ -48,6 +47,8 @@ export interface CruiseReadoutInput {
    * skirt ~2× (Remit 31 → Vassa: 0:40 shown, 79 s flown).
    */
   readonly skirting?: string | null;
+  /** [v5-1b] A world ahead will slow the drive (`worldAheadSlows`): the ETA is a floor, shown with a `+`. */
+  readonly slowedAhead?: boolean;
 }
 
 export interface CruiseReadout {
@@ -65,9 +66,44 @@ export function cruiseReadout(i: CruiseReadoutInput): CruiseReadout | null {
         : `CRUISE · ${cruiseSpeedText(i.speedKmS)}`;
   // The drop is not steered past anything, so it always counts down.
   if (i.skirting && i.phase !== 'dropping') return { primary, secondary: `SKIRTING · ${i.skirting.toUpperCase()}` };
-  const eta = i.etaS !== null && Number.isFinite(i.etaS) ? clockText(i.etaS) : '—';
+  const eta = i.etaS !== null && Number.isFinite(i.etaS) ? `${clockText(i.etaS)}${i.slowedAhead ? ' +' : ''}` : '—';
   const dest = i.destination ? ` · ${i.destination.toUpperCase()}` : '';
   return { primary, secondary: `ETA ${eta}${dest}` };
+}
+
+type Vec3Like = { readonly x: number; readonly y: number; readonly z: number };
+
+/**
+ * [v5-1b] Will the drive slow for a world on the way? Its ceiling follows the
+ * nearest surface, so it does when the straight course passes some world ahead
+ * (the target aside) closer than the ship is to anything now (`clearanceKm`).
+ * `cruiseArrivalEta` knows only the departure and the target; then it is a
+ * floor. Pure, allocates nothing: asked every frame.
+ */
+export function worldAheadSlows(
+  ship: Vec3Like,
+  to: Vec3Like,
+  bodies: ReadonlyArray<{ readonly world: Vec3Like; readonly spec: { readonly radius: number } }>,
+  target: unknown,
+  clearanceKm: number,
+): boolean {
+  const tx = to.x - ship.x;
+  const ty = to.y - ship.y;
+  const tz = to.z - ship.z;
+  const dT = Math.hypot(tx, ty, tz);
+  if (!(dT > 0)) return false;
+  for (let i = 0; i < bodies.length; i++) {
+    const b = bodies[i]!;
+    if (b === target) continue;
+    const bx = b.world.x - ship.x;
+    const by = b.world.y - ship.y;
+    const bz = b.world.z - ship.z;
+    const along = (bx * tx + by * ty + bz * tz) / dT;
+    if (along <= 0 || along >= dT) continue;
+    const pass = Math.sqrt(Math.max(0, bx * bx + by * by + bz * bz - along * along)) - b.spec.radius;
+    if (pass < clearanceKm) return true;
+  }
+  return false;
 }
 
 /**
@@ -86,6 +122,8 @@ export function cruiseArrivalEta(
   soiRadiusKm: number,
   closing: boolean,
   clearanceKm = Number.POSITIVE_INFINITY,
+  /** [v5-1b] A belt field's own arrival gap; absent: a body's arrival sphere. */
+  arrivalKm = arrivalClearanceKm(radiusKm, soiRadiusKm),
 ): number | null {
   if (!closing || !Number.isFinite(distanceKm)) return null;
   const gap = Math.max(distanceKm - radiusKm, 1);
@@ -93,9 +131,9 @@ export function cruiseArrivalEta(
   let t: number;
   if (clearanceKm > 0 && clearanceKm < mid) {
     const climb = Math.log(mid / clearanceKm) / CRUISE_DEFAULTS.rate;
-    t = climb + cruiseTravelSeconds(mid, arrivalClearanceKm(radiusKm, soiRadiusKm));
+    t = climb + cruiseTravelSeconds(mid, arrivalKm);
   } else {
-    t = cruiseEtaSeconds(distanceKm, radiusKm, soiRadiusKm);
+    t = cruiseTravelSeconds(gap, arrivalKm);
   }
   return Number.isFinite(t) ? t : null;
 }

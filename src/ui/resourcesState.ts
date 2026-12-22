@@ -100,6 +100,8 @@ function knownRefusal(r: unknown): BuildRefusal {
 
 export interface ResourcesView {
   header: string;
+  /** [v5-1b] What the ship needs to leave; null with a drive. */
+  goal: string | null;
   hold: ReadonlyArray<{ resource: Resource; text: string; selected: boolean; beam: boolean }>;
   parts: ReadonlyArray<{ part: PartId; text: string; selected: boolean }>;
   build: ReadonlyArray<{ id: RecipeId; label: string; cost: string; status: string; tone: ActionTone; selected: boolean }>;
@@ -122,6 +124,8 @@ interface Marks {
 }
 
 export interface ResourcesViewInput extends Marks {
+  /** [v5-1b] False draws the goal line; true or omitted: none. */
+  readonly hasJumpDrive?: boolean;
   readonly cargo: Readonly<Record<Resource, number>>;
   readonly capacityKg: number;
   readonly selected: Resource;
@@ -243,6 +247,24 @@ function buildIndex(m: Marks, recipes: readonly RecipeId[]): number {
   return at >= 0 ? at : recipes.indexOf(DEFAULT_RECIPE);
 }
 
+/**
+ * [v5-1b] The way out, in one line: the parts aboard against the drive's
+ * price, read from its recipe (a part added to the price joins by itself).
+ * While the drive prints its parts are spent, so the line says how far it is.
+ */
+export function goalText(
+  s: Pick<ResourcesViewInput, 'hasJumpDrive' | 'parts' | 'printers'>,
+): string | null {
+  if (s.hasJumpDrive !== false) return null;
+  const printing = (s.printers ?? []).find((p) => p.recipe === 'jump-drive');
+  if (printing) return `TO LEAVE: ${printStatusText(printing)}`;
+  const drive = recipe('jump-drive');
+  const parts = drive.cost.flatMap((c) =>
+    isPartId(c.item) ? [`${ITEM_NAME[c.item]} ${Math.min(heldCount(s.parts, c.item), c.n)}/${c.n}`] : [],
+  );
+  return `TO LEAVE: ${drive.name}   ${parts.join(' · ')}`;
+}
+
 export function resourcesView(s: ResourcesViewInput): ResourcesView {
   const column = columnOf(s);
   const beam = oneOfFour(s.beam);
@@ -286,6 +308,7 @@ export function resourcesView(s: ResourcesViewInput): ResourcesView {
 
   return {
     header: `HOLD ${formatKg(total)} / ${formatKg(s.capacityKg)} KG`,
+    goal: goalText(s),
     hold,
     parts: partLines,
     build,
