@@ -37,7 +37,7 @@ describe('the chart\'s confirm column does not offer a jump the gate refuses (le
   });
 
   it('Given no drive, Then the hint does not offer ENGAGE', () => {
-    expect(confirmHint({ ok: false, reason: 'no-drive', text: 'NO JUMP DRIVE' })).not.toMatch(/ENGAGE/);
+    expect(confirmHint({ ok: false, reason: 'no-drive', text: 'NO JUMP DRIVE — PRINT ONE: I' })).not.toMatch(/ENGAGE/);
   });
 
   it('Given the system out of range, Then the hint does not offer ENGAGE', () => {

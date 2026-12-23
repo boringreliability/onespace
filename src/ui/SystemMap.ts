@@ -23,8 +23,11 @@
  * honest and cheap.
  */
 
+import { Vector3 } from 'three';
+
 import { bus } from '@/core/EventBus';
 import type { EngineContext, GameModule } from '@/core/Engine';
+import { courseBlocked } from '@/game/Cruise';
 import { activeShotName, registerShot } from '@/game/Shots';
 import { orbitalPosition } from '@/gen/orbit';
 import { AU, SOLAR_RADIUS, type PlanetSpec, type StarSystemSpec } from '@/gen/types';
@@ -94,6 +97,12 @@ export function formatEta(seconds: number): string {
   }
   const h = Math.floor(seconds / 3600);
   return `${h} h ${String(Math.floor((seconds - h * 3600) / 60)).padStart(2, '0')} m`;
+}
+
+/** [v5-1b] The chart's crossing time; `+` when a world blocks the straight line, so the trip is longer. */
+export function chartEtaText(seconds: number, blocked: boolean): string {
+  const t = formatEta(seconds);
+  return blocked && t !== '—' ? `${t} +` : t;
 }
 
 /** Distance in the unit that suits it. */
@@ -443,6 +452,14 @@ export class SystemMap implements GameModule {
     this.refresh();
   }
 
+  /** [v5-1b] Whether a world stands on the straight line from the ship to `to`. */
+  private blocked(to: { x: number; y: number; z: number }, targetSpec: PlanetSpec | null): boolean {
+    const bodies = this.universe.allBodies();
+    const target = targetSpec ? bodies.find((b) => b.spec === targetSpec) : null;
+    return courseBlocked(this.universe.flight.worldPosition, this.courseTo.set(to.x, to.y, to.z), bodies, target);
+  }
+  private readonly courseTo = new Vector3();
+
   /** Fill the readout for the current selection. */
   private quote(): void {
     const set = (k: string, v: string): void => {
@@ -454,7 +471,9 @@ export class SystemMap implements GameModule {
       set('name', beltFieldName(this.universe.system?.name ?? '', bn.lockedK));
       set('type', `asteroid belt · ${bn.belt.innerAU.toFixed(2)}–${bn.belt.outerAU.toFixed(2)} au`);
       set('range', formatRange(Math.max(0, bn.distanceKm - FIELD_RADIUS_KM)));
-      set('eta', formatEta(cruiseTravelSeconds(Math.max(bn.distanceKm - FIELD_RADIUS_KM, 1), FIELD_ARRIVAL_GAP_KM)));
+      const at = orbitalPosition(bn.orbits[bn.lockedK]!, this.universe.orbitSeconds);
+      const s = cruiseTravelSeconds(Math.max(bn.distanceKm - FIELD_RADIUS_KM, 1), FIELD_ARRIVAL_GAP_KM);
+      set('eta', chartEtaText(s, this.blocked(at, null)));
       set('gravity', '—');
       return;
     }
@@ -474,7 +493,7 @@ export class SystemMap implements GameModule {
     // The crossing time the cruise drive would actually deliver: it closes on
     // the body, so the gap it flies is surface-to-ship, and the arrival is at
     // the drive's own drop threshold rather than at zero.
-    set('eta', formatEta(cruiseEtaSeconds(n.distanceKm, n.spec.radius)));
+    set('eta', chartEtaText(cruiseEtaSeconds(n.distanceKm, n.spec.radius), this.blocked(orbitalPosition(n.spec.orbit, this.universe.orbitSeconds), n.spec)));
     set('gravity', `${n.spec.gravity.toFixed(1)} m/s²`);
   }
 

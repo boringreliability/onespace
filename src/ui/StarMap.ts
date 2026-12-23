@@ -142,6 +142,8 @@ const HOVER_RADIUS = 34;
 
 /** Catalogue re-read interval, seconds. The star list changes slowly. */
 const CATALOGUE_INTERVAL = 0.25;
+/** [v5-1b] How long the chart's own refusal line stays, s. */
+const NOTICE_S = 4;
 
 /** Points sent to the 3D route line. Enough for GalaxyView to bow the curve. */
 const ROUTE_SEGMENTS = 8;
@@ -282,6 +284,10 @@ export class StarMap implements GameModule {
   private searchInput: HTMLInputElement | null = null;
   private countEl: HTMLDivElement | null = null;
   private infoEl: HTMLDivElement | null = null;
+  /** [v5-1b] The chart's own line and how long it stays, s. */
+  private noticeEl: HTMLElement | null = null;
+  private noticeLeft = 0;
+  private engageEl: HTMLElement | null = null;
   private infoVals: Record<string, HTMLDivElement> = {};
   private confirmEl: HTMLDivElement | null = null;
   private confirmVals: Record<string, HTMLDivElement> = {};
@@ -553,6 +559,7 @@ export class StarMap implements GameModule {
     this.declutter();
     this.writeNodes();
     this.updatePanels();
+    this.stepNotice(dt);
   }
 
   /**
@@ -1183,7 +1190,9 @@ export class StarMap implements GameModule {
           this.setVal(this.confirmVals, 'eta', formatDuration(this.jumpSeconds(sel.distanceLy)));
           this.setFuelVal(this.confirmVals, sel.distanceLy, sel.id === this.originId, sel.id);
           // [v5] Never offer the jump the gate refuses (the cost cell says why).
-          this.setVal(this.confirmVals, 'hint', confirmHint(this.gateFor({ id: sel.id, distanceLy: sel.distanceLy })));
+          const gate = this.gateFor({ id: sel.id, distanceLy: sel.distanceLy });
+          this.setVal(this.confirmVals, 'hint', confirmHint(gate));
+          this.confirmEl.classList.toggle('is-refused', gate !== undefined && !gate.ok);
           this.setVal(
             this.confirmVals,
             'class',
@@ -1191,6 +1200,15 @@ export class StarMap implements GameModule {
           );
         }
       }
+    }
+
+    if (this.engageEl) {
+      const offers = footOffersJump(
+        sel !== null,
+        sel !== null && sel.id === this.originId,
+        sel ? this.gateFor({ id: sel.id, distanceLy: sel.distanceLy }) : undefined,
+      );
+      if (this.engageEl.hidden === offers) this.engageEl.hidden = !offers;
     }
 
     if (this.countEl) {
@@ -1274,7 +1292,10 @@ export class StarMap implements GameModule {
       // [v5] Nothing selected: without a drive, say so (Review Focus 11);
       // with one, nothing happens, as before.
       const g = this.gateFor(null);
-      if (g && !g.ok && g.reason === 'no-drive') bus.emit('log', { text: NO_JUMP_DRIVE_TEXT, tone: 'warn' });
+      if (g && !g.ok && g.reason === 'no-drive') {
+        bus.emit('log', { text: NO_JUMP_DRIVE_TEXT, tone: 'warn' });
+        this.showNotice(g.text);
+      }
       return;
     }
     bus.emit('nav:jump-requested', {
@@ -1290,8 +1311,37 @@ export class StarMap implements GameModule {
     // [v5] The gate said no: MapMode logs why (one line) and the chart stays
     // open for the pilot to pick a system in reach.
     const g = this.gateFor({ id: sel.id, distanceLy: sel.distanceLy });
-    if (g && !g.ok) return;
+    if (g && !g.ok) {
+      this.flashRefusal();
+      return;
+    }
     this.setOpen(false);
+  }
+
+  /** [v5-1b] Enter on a refused course: the reason in the panel blinks once. */
+  private flashRefusal(): void {
+    const el = this.confirmEl;
+    if (!el) return;
+    el.classList.remove('is-flash');
+    void el.offsetWidth; // restarts the animation on a second press
+    el.classList.add('is-flash');
+  }
+
+  /** [v5-1b] A line on the chart itself, for NOTICE_S. */
+  private showNotice(text: string): void {
+    this.noticeLeft = NOTICE_S;
+    if (this.noticeEl) this.noticeEl.textContent = text;
+    this.noticeEl?.classList.add('is-on');
+  }
+
+  private stepNotice(dt: number): void {
+    if (this.noticeLeft <= 0) return;
+    this.noticeLeft -= dt;
+    // A course plotted meanwhile says the same in its panel.
+    if (this.noticeLeft <= 0 || this.selectedId) {
+      this.noticeLeft = 0;
+      this.noticeEl?.classList.remove('is-on');
+    }
   }
 
   // ---------------------------------------------------------------- events
@@ -1482,6 +1532,8 @@ export class StarMap implements GameModule {
     this.infoEl = root.querySelector('.os-sm-info');
     this.confirmEl = root.querySelector('.os-sm-confirm');
     this.emptyEl = root.querySelector('.os-sm-empty');
+    this.noticeEl = root.querySelector('.os-sm-notice');
+    this.engageEl = root.querySelector('.os-sm-foot .engage');
 
     for (const el of root.querySelectorAll<HTMLDivElement>('.os-sm-info [data-v]')) {
       this.infoVals[el.dataset.v!] = el;
@@ -1540,16 +1592,18 @@ export function jumpCostCell(
   return { text: row.text, warn: row.tone === 'warn' };
 }
 
-/** [v5] The confirm column's words after [ENTER] when the gate refuses the jump. */
-export const CONFIRM_REFUSED_TEXT = 'NO JUMP';
-
 /**
- * [v5] The confirm column's words after [ENTER]: `ENGAGE JUMP` without a gate
- * or when it says yes; never ENGAGE when it refuses (no drive, out of range) —
- * the chart must not offer what the gate and the log then refuse.
+ * [v5] The confirm column's words: `ENGAGE JUMP` (after [ENTER]) without a gate
+ * or when it says yes. [v5-1b] When it refuses, the reason itself — the log
+ * lies under the chart — and the panel drops its [ENTER].
  */
 export function confirmHint(gate?: JumpGate): string {
-  return gate && !gate.ok ? CONFIRM_REFUSED_TEXT : 'ENGAGE JUMP';
+  return gate && !gate.ok ? gate.text : 'ENGAGE JUMP';
+}
+
+/** [v5-1b] Whether the footer offers ENTER ENGAGE: only where Enter would jump. */
+export function footOffersJump(selected: boolean, isOrigin: boolean, gate?: JumpGate): boolean {
+  return selected && !isOrigin && (gate === undefined || gate.ok);
 }
 
 export function spectralFromTemperature(k: number): SpectralClass {
@@ -1684,7 +1738,7 @@ const STARMAP_HTML = /* html */ `
     <div class="col"><span>COST</span><div data-v="fuel">--</div></div>
     <div class="col"><span>CLASS</span><div data-v="class">--</div></div>
   </div>
-  <div class="acts"><b>[ENTER]</b><span data-v="hint">ENGAGE JUMP</span><i></i><b>[ESC]</b> CANCEL</div>
+  <div class="acts"><b class="enter">[ENTER]</b><span data-v="hint">ENGAGE JUMP</span><i></i><b>[ESC]</b> CANCEL</div>
 </div>
 
 <div class="os-sm-empty">
@@ -1692,9 +1746,11 @@ const STARMAP_HTML = /* html */ `
   <div class="s">SURVEY LINK OFFLINE &middot; DEAD RECKONING ONLY</div>
 </div>
 
+<div class="os-sm-notice"></div>
+
 <div class="os-sm-foot">
   <span><b>&larr; &uarr; &darr; &rarr;</b> SELECT</span>
-  <span><b>ENTER</b> ENGAGE</span>
+  <span class="engage"><b>ENTER</b> ENGAGE</span>
   <span><b>/</b> FIND</span>
   <span><b>ESC</b> BACK</span>
 </div>
@@ -1945,6 +2001,21 @@ html.os-map-recede canvas#gl {
 }
 .os-sm-confirm .acts b { color: var(--cyan); font-weight: 400; margin-right: 8px; }
 .os-sm-confirm .acts i { flex: 1; }
+.os-sm-confirm.is-refused .acts .enter { display: none; }
+.os-sm-confirm.is-refused .acts [data-v="hint"] { color: var(--warn); }
+.os-sm-confirm.is-flash.is-refused .acts [data-v="hint"] { animation: os-sm-flash 0.7s ease-out; }
+@keyframes os-sm-flash {
+  0%, 50% { color: #05080a; background: var(--warn); box-shadow: 0 0 0 4px var(--warn); }
+  25% { background: transparent; box-shadow: none; }
+  100% { background: transparent; box-shadow: none; }
+}
+.os-sm-notice {
+  position: absolute; left: 44px; bottom: 58px;
+  font-size: 11px; letter-spacing: 0.2em; color: var(--warn);
+  opacity: 0; transition: opacity 0.2s ease-out;
+}
+.os-sm-notice.is-on { opacity: calc(var(--t) * var(--t)); }
+.os-sm-foot [hidden] { display: none; }
 
 .os-sm-empty {
   position: absolute; left: 50%; top: 50%;

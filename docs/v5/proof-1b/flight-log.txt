@@ -1,0 +1,116 @@
+   0 s  CRUISE · SPOOL 5 %   SKIRTING · REMIT 31 / FYSS        
+   1 s  CRUISE · SPOOL 50 %  SKIRTING · REMIT 31 / FYSS        
+   2 s  CRUISE · SPOOL 100 % SKIRTING · REMIT 31 / FYSS        
+   3 s  CRUISE · 0.002 c     SKIRTING · REMIT 31 / FYSS        
+   4 s  CRUISE · 0.003 c     SKIRTING · REMIT 31 / FYSS        
+   5 s  CRUISE · 0.004 c     SKIRTING · REMIT 31 / FYSS        
+   6 s  CRUISE · 0.004 c     SKIRTING · REMIT 31 / FYSS        
+   7 s  CRUISE · 0.004 c     SKIRTING · REMIT 31 / FYSS        
+   8 s  CRUISE · 0.004 c     SKIRTING · REMIT 31 / FYSS        
+   9 s  CRUISE · 0.004 c     SKIRTING · REMIT 31 / FYSS        
+  10 s  CRUISE · 0.004 c     SKIRTING · REMIT 31 / FYSS        
+  11 s  CRUISE · 0.003 c     SKIRTING · REMIT 31 / FYSS        
+  12 s  CRUISE · 0.003 c     SKIRTING · REMIT 31 / FYSS        
+  13 s  CRUISE · 0.003 c     SKIRTING · REMIT 31 / FYSS        
+  14 s  CRUISE · 0.003 c     SKIRTING · REMIT 31 / FYSS        
+  15 s  CRUISE · 0.003 c     SKIRTING · REMIT 31 / FYSS        
+  16 s  CRUISE · 0.003 c     SKIRTING · REMIT 31 / FYSS        
+  17 s  CRUISE · 0.003 c     SKIRTING · REMIT 31 / FYSS        
+  18 s  CRUISE · 0.003 c     SKIRTING · REMIT 31 / FYSS        
+  19 s  CRUISE · 0.003 c     SKIRTING · REMIT 31 / FYSS        
+  20 s  CRUISE · 0.003 c     ETA 1:01 + · BELT · FYSS 398       faktisk tilbage 95 s
+  21 s  CRUISE · 0.003 c     ETA 1:01 + · BELT · FYSS 398       faktisk tilbage 94 s
+  22 s  CRUISE · 0.003 c     ETA 1:01 + · BELT · FYSS 398       faktisk tilbage 93 s
+  23 s  CRUISE · 0.003 c     ETA 1:01 + · BELT · FYSS 398       faktisk tilbage 92 s
+  24 s  CRUISE · 0.003 c     ETA 1:00 + · BELT · FYSS 398       faktisk tilbage 91 s
+  25 s  CRUISE · 0.003 c     ETA 1:00 + · BELT · FYSS 398       faktisk tilbage 90 s
+  26 s  CRUISE · 0.004 c     ETA 1:00 + · BELT · FYSS 398       faktisk tilbage 89 s
+  27 s  CRUISE · 0.004 c     ETA 0:59 + · BELT · FYSS 398       faktisk tilbage 88 s
+  28 s  CRUISE · 0.005 c     ETA 0:59 + · BELT · FYSS 398       faktisk tilbage 87 s
+  29 s  CRUISE · 0.006 c     ETA 0:58 + · BELT · FYSS 398       faktisk tilbage 86 s
+  30 s  CRUISE · 0.007 c     ETA 0:58 + · BELT · FYSS 398       faktisk tilbage 85 s
+  31 s  CRUISE · 0.006 c     ETA 0:59 + · BELT · FYSS 398       faktisk tilbage 84 s
+  32 s  CRUISE · 0.004 c     ETA 1:00 + · BELT · FYSS 398       faktisk tilbage 83 s
+  33 s  CRUISE · 0.003 c     ETA 1:01 + · BELT · FYSS 398       faktisk tilbage 82 s
+  34 s  CRUISE · 0.003 c     ETA 1:01 + · BELT · FYSS 398       faktisk tilbage 81 s
+  35 s  CRUISE · 0.002 c     ETA 1:02 + · BELT · FYSS 398       faktisk tilbage 80 s
+  36 s  CRUISE · 0.002 c     ETA 1:02 + · BELT · FYSS 398       faktisk tilbage 79 s
+  37 s  CRUISE · 0.002 c     ETA 1:02 + · BELT · FYSS 398       faktisk tilbage 78 s
+  38 s  CRUISE · 0.002 c     ETA 1:02 · BELT · FYSS 398         faktisk tilbage 77 s
+  39 s  CRUISE · 0.002 c     ETA 1:02 · BELT · FYSS 398         faktisk tilbage 76 s
+  40 s  CRUISE · 0.002 c     ETA 1:02 · BELT · FYSS 398         faktisk tilbage 75 s
+  41 s  CRUISE · 0.002 c     ETA 1:01 · BELT · FYSS 398         faktisk tilbage 74 s
+  42 s  CRUISE · 0.002 c     ETA 1:01 · BELT · FYSS 398         faktisk tilbage 73 s
+  43 s  CRUISE · 0.003 c     ETA 1:00 · BELT · FYSS 398         faktisk tilbage 72 s
+  44 s  CRUISE · 0.004 c     ETA 0:59 · BELT · FYSS 398         faktisk tilbage 71 s
+  45 s  CRUISE · 0.005 c     ETA 0:59 · BELT · FYSS 398         faktisk tilbage 70 s
+  46 s  CRUISE · 0.006 c     ETA 0:58 · BELT · FYSS 398         faktisk tilbage 69 s
+  47 s  CRUISE · 0.007 c     ETA 0:57 · BELT · FYSS 398         faktisk tilbage 68 s
+  48 s  CRUISE · 0.009 c     ETA 0:57 · BELT · FYSS 398         faktisk tilbage 67 s
+  49 s  CRUISE · 0.01 c      ETA 0:56 · BELT · FYSS 398         faktisk tilbage 66 s
+  50 s  CRUISE · 0.01 c      ETA 0:55 · BELT · FYSS 398         faktisk tilbage 65 s
+  51 s  CRUISE · 0.02 c      ETA 0:55 · BELT · FYSS 398         faktisk tilbage 64 s
+  52 s  CRUISE · 0.02 c      ETA 0:54 · BELT · FYSS 398         faktisk tilbage 63 s
+  53 s  CRUISE · 0.03 c      ETA 0:53 · BELT · FYSS 398         faktisk tilbage 62 s
+  54 s  CRUISE · 0.04 c      ETA 0:52 · BELT · FYSS 398         faktisk tilbage 61 s
+  55 s  CRUISE · 0.05 c      ETA 0:52 · BELT · FYSS 398         faktisk tilbage 60 s
+  56 s  CRUISE · 0.07 c      ETA 0:51 · BELT · FYSS 398         faktisk tilbage 59 s
+  57 s  CRUISE · 0.09 c      ETA 0:50 · BELT · FYSS 398         faktisk tilbage 58 s
+  58 s  CRUISE · 0.11 c      ETA 0:50 · BELT · FYSS 398         faktisk tilbage 57 s
+  59 s  CRUISE · 0.14 c      ETA 0:49 · BELT · FYSS 398         faktisk tilbage 56 s
+  60 s  CRUISE · 0.18 c      ETA 0:48 · BELT · FYSS 398         faktisk tilbage 55 s
+  61 s  CRUISE · 0.23 c      ETA 0:47 · BELT · FYSS 398         faktisk tilbage 54 s
+  62 s  CRUISE · 0.30 c      ETA 0:47 · BELT · FYSS 398         faktisk tilbage 53 s
+  63 s  CRUISE · 0.38 c      ETA 0:46 · BELT · FYSS 398         faktisk tilbage 52 s
+  64 s  CRUISE · 0.49 c      ETA 0:45 · BELT · FYSS 398         faktisk tilbage 51 s
+  65 s  CRUISE · 0.63 c      ETA 0:44 · BELT · FYSS 398         faktisk tilbage 50 s
+  66 s  CRUISE · 0.81 c      ETA 0:44 · BELT · FYSS 398         faktisk tilbage 49 s
+  67 s  CRUISE · ×1.0 c      ETA 0:43 · BELT · FYSS 398         faktisk tilbage 48 s
+  68 s  CRUISE · ×1.3 c      ETA 0:42 · BELT · FYSS 398         faktisk tilbage 47 s
+  69 s  CRUISE · ×1.7 c      ETA 0:41 · BELT · FYSS 398         faktisk tilbage 46 s
+  70 s  CRUISE · ×2.2 c      ETA 0:40 · BELT · FYSS 398         faktisk tilbage 45 s
+  71 s  CRUISE · ×2.8 c      ETA 0:39 · BELT · FYSS 398         faktisk tilbage 44 s
+  72 s  CRUISE · ×3.6 c      ETA 0:38 · BELT · FYSS 398         faktisk tilbage 43 s
+  73 s  CRUISE · ×4.6 c      ETA 0:37 · BELT · FYSS 398         faktisk tilbage 42 s
+  74 s  CRUISE · ×6.0 c      ETA 0:36 + · BELT · FYSS 398       faktisk tilbage 41 s
+  75 s  CRUISE · ×7.6 c      ETA 0:37 + · BELT · FYSS 398       faktisk tilbage 40 s
+  76 s  CRUISE · ×8.2 c      ETA 0:37 + · BELT · FYSS 398       faktisk tilbage 39 s
+  77 s  CRUISE · ×7.1 c      ETA 0:36 + · BELT · FYSS 398       faktisk tilbage 38 s
+  78 s  CRUISE · ×6.8 c      ETA 0:35 · BELT · FYSS 398         faktisk tilbage 37 s
+  79 s  CRUISE · ×6.3 c      ETA 0:35 · BELT · FYSS 398         faktisk tilbage 36 s
+  80 s  CRUISE · ×4.4 c      ETA 0:34 · BELT · FYSS 398         faktisk tilbage 35 s
+  81 s  CRUISE · ×3.1 c      ETA 0:33 · BELT · FYSS 398         faktisk tilbage 34 s
+  82 s  CRUISE · ×2.2 c      ETA 0:32 · BELT · FYSS 398         faktisk tilbage 33 s
+  83 s  CRUISE · ×1.6 c      ETA 0:31 · BELT · FYSS 398         faktisk tilbage 32 s
+  84 s  CRUISE · ×1.1 c      ETA 0:30 · BELT · FYSS 398         faktisk tilbage 31 s
+  85 s  CRUISE · 0.77 c      ETA 0:29 · BELT · FYSS 398         faktisk tilbage 30 s
+  86 s  CRUISE · 0.54 c      ETA 0:28 · BELT · FYSS 398         faktisk tilbage 29 s
+  87 s  CRUISE · 0.38 c      ETA 0:27 · BELT · FYSS 398         faktisk tilbage 28 s
+  88 s  CRUISE · 0.27 c      ETA 0:26 · BELT · FYSS 398         faktisk tilbage 27 s
+  89 s  CRUISE · 0.19 c      ETA 0:25 · BELT · FYSS 398         faktisk tilbage 26 s
+  90 s  CRUISE · 0.13 c      ETA 0:24 · BELT · FYSS 398         faktisk tilbage 25 s
+  91 s  CRUISE · 0.09 c      ETA 0:23 · BELT · FYSS 398         faktisk tilbage 24 s
+  92 s  CRUISE · 0.07 c      ETA 0:22 · BELT · FYSS 398         faktisk tilbage 23 s
+  93 s  CRUISE · 0.05 c      ETA 0:21 · BELT · FYSS 398         faktisk tilbage 22 s
+  94 s  CRUISE · 0.03 c      ETA 0:20 · BELT · FYSS 398         faktisk tilbage 21 s
+  95 s  CRUISE · 0.02 c      ETA 0:19 · BELT · FYSS 398         faktisk tilbage 20 s
+  96 s  CRUISE · 0.02 c      ETA 0:18 · BELT · FYSS 398         faktisk tilbage 19 s
+  97 s  CRUISE · 0.01 c      ETA 0:17 · BELT · FYSS 398         faktisk tilbage 18 s
+  98 s  CRUISE · 0.008 c     ETA 0:16 · BELT · FYSS 398         faktisk tilbage 17 s
+  99 s  CRUISE · 0.006 c     ETA 0:15 · BELT · FYSS 398         faktisk tilbage 16 s
+ 100 s  CRUISE · 0.004 c     ETA 0:14 · BELT · FYSS 398         faktisk tilbage 15 s
+ 101 s  CRUISE · 0.003 c     ETA 0:13 · BELT · FYSS 398         faktisk tilbage 14 s
+ 102 s  CRUISE · 0.002 c     ETA 0:12 · BELT · FYSS 398         faktisk tilbage 13 s
+ 103 s  CRUISE · 0.001 c     ETA 0:11 · BELT · FYSS 398         faktisk tilbage 12 s
+ 104 s  CRUISE · 296 KM/S    ETA 0:10 · BELT · FYSS 398         faktisk tilbage 11 s
+ 105 s  CRUISE · 209 KM/S    ETA 0:09 · BELT · FYSS 398         faktisk tilbage 10 s
+ 106 s  CRUISE · 148 KM/S    ETA 0:08 · BELT · FYSS 398         faktisk tilbage 9 s
+ 107 s  CRUISE · 106 KM/S    ETA 0:07 · BELT · FYSS 398         faktisk tilbage 8 s
+ 108 s  CRUISE · 77 KM/S     ETA 0:06 · BELT · FYSS 398         faktisk tilbage 7 s
+ 109 s  CRUISE · 58 KM/S     ETA 0:05 · BELT · FYSS 398         faktisk tilbage 6 s
+ 110 s  CRUISE · 46 KM/S     ETA 0:04 · BELT · FYSS 398         faktisk tilbage 5 s
+ 111 s  CRUISE · 38 KM/S     ETA 0:03 · BELT · FYSS 398         faktisk tilbage 4 s
+ 112 s  CRUISE · 34 KM/S     ETA 0:02 · BELT · FYSS 398         faktisk tilbage 3 s
+ 113 s  CRUISE · 32 KM/S     ETA 0:01 · BELT · FYSS 398         faktisk tilbage 2 s
+ 114 s  CRUISE · DROP        ETA 0:00 · BELT · FYSS 398         faktisk tilbage 1 s
+ankomst 115 s

@@ -53,7 +53,7 @@ function outOfRangeText(ly: number): string {
   return gateMod.outOfRangeText(ly);
 }
 
-const NO_JUMP_DRIVE = 'NO JUMP DRIVE';
+const NO_JUMP_DRIVE = 'NO JUMP DRIVE — PRINT ONE: I';
 const NO_DRIVE_GATE: JumpGate = { ok: false, reason: 'no-drive', text: NO_JUMP_DRIVE };
 const OUT_12: JumpGate = { ok: false, reason: 'out-of-range', text: 'OUT OF RANGE — 12 LY' };
 const OK: JumpGate = { ok: true };

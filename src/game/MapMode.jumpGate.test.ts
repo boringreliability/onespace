@@ -36,7 +36,7 @@ import { nodeCtx } from './testing/beltFixture';
 
 type Vec3T = readonly [number, number, number];
 
-const NO_JUMP_DRIVE = 'NO JUMP DRIVE';
+const NO_JUMP_DRIVE = 'NO JUMP DRIVE — PRINT ONE: I';
 const OUT_15 = `OUT OF RANGE — ${JUMP_DRIVE_RANGE_LY} LY`;
 
 const logs: Array<{ text: string; tone: string }> = [];

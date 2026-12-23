@@ -31,7 +31,9 @@ import type { Hud, HudInstruments } from '@/ui/Hud';
 import { assistReadout } from '@/game/assistReadout';
 import { EXHAUST_VELOCITY_KMS, deltaVRemaining } from '@/ship/propellant';
 import { createCargoReadout, readCargo } from '@/ui/cargoReadout'; // [v4-mining]
-import { cruiseArrivalEta, cruiseReadout } from '@/game/cruiseReadout';
+import { cruiseArrivalEta, cruiseReadout, worldAheadSlows } from '@/game/cruiseReadout';
+import { FIELD_RADIUS_KM } from '@/gen/belt';
+import { FIELD_ARRIVAL_GAP_KM } from '@/ship/CruiseDrive';
 import { WorldMarker } from '@/game/worldMarker';
 import type { CruisePhase } from '@/ship/CruiseDrive';
 import { beltTargetName, type Belt } from '@/game/Belt';
@@ -68,7 +70,7 @@ export interface InstrumentsOptions {
    * markers are relative to the field. Both absent: v3.
    */
   readonly fieldFrame?: InstrumentsFieldFrame | null;
-  readonly belt?: Pick<Belt, 'fieldVelocity'> | null;
+  readonly belt?: (Pick<Belt, 'fieldVelocity'> & Partial<Pick<Belt, 'fieldWorld'>>) | null;
 }
 
 export class Instruments implements GameModule {
@@ -79,7 +81,7 @@ export class Instruments implements GameModule {
   private readonly cruise: InstrumentsCruise | null;
   private readonly targeting: InstrumentsTargeting | null;
   private readonly fieldFrame: InstrumentsFieldFrame | null;
-  private readonly belt: Pick<Belt, 'fieldVelocity'> | null;
+  private readonly belt: InstrumentsOptions['belt'] | null;
   /** [v4-mining] VEL relative to the field, parent frame (scratch). */
   private readonly fieldRel = new Vector3();
   private readonly fieldVel = new Vector3();
@@ -95,6 +97,9 @@ export class Instruments implements GameModule {
   private readonly toBody = new Vector3();
   private readonly relVel = new Vector3();
   private cruiseWas: CruisePhase = 'idle';
+  /** [v5-1b] Cached name of the field cruised to: beltTargetName allocates. */
+  private cruiseNameFor: string | null = null;
+  private cruiseName: string | null = null;
   private readonly screen: ScreenPoint = { x: 0, y: 0, behind: false };
   private readonly vertical: VerticalReadout = { vsiKmS: 0, ttiS: null };
   private readonly packet: HudInstruments = {
@@ -269,9 +274,11 @@ export class Instruments implements GameModule {
     this.cruiseWas = phase;
     const u = this.universe;
     const flight = u.flight;
-    let toward = u.nearest;
-    let locked = false;
     const id = this.targeting ? this.targeting.targetId : null;
+    // The nearest world only stands in when nothing is locked: with a target
+    // the line never counts down to a world the pilot did not choose.
+    let toward = id === null ? u.nearest : null;
+    let locked = false;
     if (id !== null && id.startsWith('body:')) {
       const bodies = u.allBodies();
       for (let i = 0; i < bodies.length; i++) {
@@ -284,14 +291,42 @@ export class Instruments implements GameModule {
       }
     }
     let eta: number | null = null;
-    let closing = false;
+    let destination: string | null = null;
+    let slowedAhead = false;
+    this.relVel.copy(flight.velocity);
+    if (u.shipParent) this.relVel.add(u.shipParent.worldVelocity);
     if (toward) {
       this.toBody.subVectors(toward.world, flight.worldPosition);
-      this.relVel.copy(flight.velocity);
-      if (u.shipParent) this.relVel.add(u.shipParent.worldVelocity);
       this.relVel.sub(toward.worldVelocity);
-      closing = this.toBody.dot(this.relVel) > 0;
+      const closing = this.toBody.dot(this.relVel) > 0;
       eta = cruiseArrivalEta(this.toBody.length(), toward.spec.radius, toward.soiRadius, closing, u.nearestGapKm);
+      // A locked target is always named; the nearest-body fallback only
+      // while closing on it, or the line names the world being left behind.
+      if (locked || closing) destination = toward.spec.name;
+      slowedAhead = worldAheadSlows(flight.worldPosition, toward.world, u.allBodies(), toward, u.nearestGapKm);
+    } else if (
+      id !== null &&
+      id.startsWith('field:') &&
+      this.belt?.fieldWorld?.(id, this.toBody) &&
+      this.belt.fieldVelocity(id, this.fieldVel)
+    ) {
+      // [v5-1b] A belt field: closed on by the law Cruise flies to it.
+      slowedAhead = worldAheadSlows(flight.worldPosition, this.toBody, u.allBodies(), null, u.nearestGapKm);
+      this.toBody.sub(flight.worldPosition);
+      const closing = this.toBody.dot(this.relVel.sub(this.fieldVel)) > 0;
+      eta = cruiseArrivalEta(
+        this.toBody.length(),
+        FIELD_RADIUS_KM,
+        Number.POSITIVE_INFINITY,
+        closing,
+        u.nearestGapKm,
+        FIELD_ARRIVAL_GAP_KM,
+      );
+      if (this.cruiseNameFor !== id) {
+        this.cruiseNameFor = id;
+        this.cruiseName = beltTargetName(id, u.system.name);
+      }
+      destination = this.cruiseName;
     }
     // Allocates one small object per frame while the drive runs; text only
     // reaches the DOM when it changes (Hud TextSlot).
@@ -301,9 +336,8 @@ export class Instruments implements GameModule {
         progress: c!.drive.progress,
         speedKmS: flight.speed,
         etaS: eta,
-        // A locked target is always named; the nearest-body fallback only
-        // while closing on it, or the line names the world being left behind.
-        destination: toward && (locked || closing) ? toward.spec.name : null,
+        destination,
+        slowedAhead,
         skirting: c!.skirting ?? null,
       }),
     );
