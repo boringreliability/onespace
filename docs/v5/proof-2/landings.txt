@@ -1,0 +1,46 @@
+L til en udpost: 44 ture (src/ship/siteLanding.test.ts): 24 på otte af spillets egne luftløse kloder og 20 på fire testkloder
+klode, radius km, tyngde m/s², terræn km · starthøjde i radier · vinkel rundt om kloden: afstand fra pladsen · fart ved landing · brændstof · næsens fejl
+Grugap II R 3482 g 3.5 amp 30.0 · 1.1 R · 69°: miss 0 m · 0.75 m/s · 1690 kg · nose 0° · wall 122 s
+Grugap II R 3482 g 3.5 amp 30.0 · 1.6 R · 92°: miss 0 m · 0.75 m/s · 1782 kg · nose 0° · wall 127 s
+Grugap II R 3482 g 3.5 amp 30.0 · 7.5 R · 118°: miss 0 m · 0.75 m/s · 3705 kg · nose 0° · wall 154 s
+Grugap IV a R 979 g 0.4 amp 8.6 · 1.1 R · 39°: miss 1 m · 0.76 m/s · 662 kg · nose 0° · wall 96 s
+Grugap IV a R 979 g 0.4 amp 8.6 · 1.6 R · 70°: miss 1 m · 0.75 m/s · 766 kg · nose 0° · wall 103 s
+Grugap IV a R 979 g 0.4 amp 8.6 · 7.5 R · 108°: miss 2 m · 0.75 m/s · 1898 kg · nose 0° · wall 120 s
+Hesohka R 1532 g 0.7 amp 18.4 · 1.1 R · 102°: miss 3 m · 0.75 m/s · 1342 kg · nose 0° · wall 117 s
+Hesohka R 1532 g 0.7 amp 18.4 · 1.6 R · 75°: miss 3 m · 0.75 m/s · 957 kg · nose 0° · wall 106 s
+Hesohka R 1532 g 0.7 amp 18.4 · 7.5 R · 100°: miss 1 m · 0.93 m/s · 2345 kg · nose 0° · wall 124 s
+Modest Bell II h R 1841 g 1.2 amp 20.1 · 1.1 R · 32°: miss 0 m · 0.75 m/s · 858 kg · nose 0° · wall 99 s
+Modest Bell II h R 1841 g 1.2 amp 20.1 · 1.6 R · 89°: miss 0 m · 0.75 m/s · 1192 kg · nose 0° · wall 113 s
+Modest Bell II h R 1841 g 1.2 amp 20.1 · 7.5 R · 100°: miss 0 m · 0.75 m/s · 2553 kg · nose 0° · wall 135 s
+Ndotim c R 690 g 0.3 amp 7.1 · 1.1 R · 139°: miss 0 m · 0.78 m/s · 963 kg · nose 0° · wall 108 s
+Ndotim c R 690 g 0.3 amp 7.1 · 1.6 R · 125°: miss 0 m · 0.75 m/s · 838 kg · nose 0° · wall 108 s
+Ndotim c R 690 g 0.3 amp 7.1 · 7.5 R · 26°: miss 0 m · 0.81 m/s · 1444 kg · nose 0° · wall 83 s
+The Borrowed Throat R 1215 g 0.5 amp 15.0 · 1.1 R · 21°: miss 2 m · 0.75 m/s · 508 kg · nose 0° · wall 90 s
+The Borrowed Throat R 1215 g 0.5 amp 15.0 · 1.6 R · 73°: miss 2 m · 0.75 m/s · 904 kg · nose 0° · wall 108 s
+The Borrowed Throat R 1215 g 0.5 amp 15.0 · 7.5 R · 96°: miss 1 m · 0.83 m/s · 2058 kg · nose 0° · wall 121 s
+WX-6559 e R 2222 g 1.8 amp 24.2 · 1.1 R · 128°: miss 0 m · 0.75 m/s · 1839 kg · nose 0° · wall 124 s
+WX-6559 e R 2222 g 1.8 amp 24.2 · 1.6 R · 151°: miss 0 m · 0.75 m/s · 1918 kg · nose 0° · wall 133 s
+WX-6559 e R 2222 g 1.8 amp 24.2 · 7.5 R · 71°: miss 0 m · 0.75 m/s · 2681 kg · nose 0° · wall 128 s
+Zryskit R 1073 g 0.2 amp 6.4 · 1.1 R · 41°: miss 1 m · 0.75 m/s · 728 kg · nose 0° · wall 98 s
+Zryskit R 1073 g 0.2 amp 6.4 · 1.6 R · 79°: miss 1 m · 0.75 m/s · 845 kg · nose 0° · wall 105 s
+Zryskit R 1073 g 0.2 amp 6.4 · 7.5 R · 104°: miss 1 m · 0.78 m/s · 1956 kg · nose 0° · wall 120 s
+big airless world 0°: miss 0 m · 1436 kg
+big airless world 120°: miss 0 m · 2473 kg
+big airless world 180°: miss 0 m · 2927 kg
+big airless world 5°: miss 0 m · 1451 kg
+big airless world 60°: miss 0 m · 1935 kg
+big airless world turning 0°: miss 1 m · 1435 kg
+big airless world turning 120°: miss 0 m · 2474 kg
+big airless world turning 180°: miss 2 m · 2938 kg
+big airless world turning 5°: miss 1 m · 1451 kg
+big airless world turning 60°: miss 0 m · 1935 kg
+small moon 0°: miss 0 m · 514 kg
+small moon 120°: miss 0 m · 944 kg
+small moon 180°: miss 0 m · 1163 kg
+small moon 5°: miss 0 m · 516 kg
+small moon 60°: miss 0 m · 725 kg
+small moon turning 0°: miss 0 m · 514 kg
+small moon turning 120°: miss 0 m · 944 kg
+small moon turning 180°: miss 0 m · 1159 kg
+small moon turning 5°: miss 0 m · 516 kg
+small moon turning 60°: miss 0 m · 725 kg
