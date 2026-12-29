@@ -43,6 +43,8 @@ import {
 } from '@/game/targets';
 import { beltTargetName, type Belt } from '@/game/Belt';
 import { FIELD_RADIUS_KM } from '@/gen/belt';
+import { isSiteId } from '@/gen/siteIds';
+import type { Sites } from '@/game/Sites';
 import { BodyDotsRenderer, registerBodyDotsShots } from '@/render/BodyDots';
 import { MutableViewState } from '@/render/ViewState';
 import type { Hud, HudContact, HudTarget } from '@/ui/Hud';
@@ -62,6 +64,8 @@ export interface TargetingOptions {
     Belt,
     'nearestField' | 'fieldWorld' | 'fieldVelocity' | 'asteroidWorld' | 'asteroidVelocity' | 'asteroidsNearSurface' | 'asteroidSpec'
   > | null;
+  /** [v5] Sub-plan 2: the wrecks and outposts the player knows of. */
+  readonly sites?: Pick<Sites, 'targets' | 'newContact' | 'known' | 'siteWorld' | 'siteVelocity' | 'siteRadius' | 'siteName' | 'siteKind'> | null;
 }
 
 /** [v4-mining] Asteroids whose surface is within this range of the ship join the Tab cycle. */
@@ -82,6 +86,9 @@ export class Targeting implements GameModule {
   private readonly traffic: Traffic | null;
   private readonly hud: Hud | null;
   private readonly belt: NonNullable<TargetingOptions['belt']> | null;
+  private readonly sites: NonNullable<TargetingOptions['sites']> | null;
+  /** [v5] A new contact Tab has already offered: it is offered first once, then in its turn. */
+  private offered: string | null = null;
   private readonly selection = new TargetSelection();
   private offs: Array<() => void> = [];
 
@@ -137,6 +144,7 @@ export class Targeting implements GameModule {
     this.traffic = opts.traffic ?? null;
     this.hud = opts.hud ?? null;
     this.belt = opts.belt ?? null;
+    this.sites = opts.sites ?? null;
     for (let i = 0; i < MAX_CONTACT_BRACKETS; i++) {
       this.contactPick.push(0);
       this.hudContacts.push({ x: 0, y: 0, behind: false });
@@ -163,6 +171,10 @@ export class Targeting implements GameModule {
         if (this.selection.id !== id) this.announce();
       }),
       bus.on('system:entered', () => this.dots.setCount(0)),
+      // [v5] A wreck read or emptied is called something else.
+      bus.on('site:action', ({ site }) => {
+        if (site === this.selection.id) this.onSelectionChanged();
+      }),
     );
   }
 
@@ -253,8 +265,18 @@ export class Targeting implements GameModule {
         cands.push({ id: f.id, name: beltTargetName(f.id, this.universe.system?.name) ?? f.id, rel: w.sub(this.shipWorld) });
       }
     }
+    const sites = this.sites;
+    if (sites) {
+      for (const id of sites.targets()) {
+        const w = new Vector3();
+        if (sites.siteWorld(id, w)) cands.push({ id, name: sites.siteName(id), rel: w.sub(this.shipWorld) });
+      }
+    }
     const ordered = orderByNoseAngle(cands, nose).map((c) => c.id);
-    const next = nextTargetId(ordered, this.selection.id);
+    const contact = sites?.newContact() ?? null;
+    const first = contact !== null && contact !== this.offered && contact !== this.selection.id;
+    if (first) this.offered = contact;
+    const next = first ? contact : nextTargetId(ordered, this.selection.id);
     if (next === null) {
       bus.emit('log', { text: 'NO CONTACTS TO TARGET', tone: 'warn' });
       return;
@@ -287,6 +309,12 @@ export class Targeting implements GameModule {
       if (!belt.fieldWorld(id, this.tgtWorld) || !belt.fieldVelocity(id, this.tgtVel)) return false;
       // To the edge, so the cruise drive drops out ahead of the field.
       this.beltRadius = FIELD_RADIUS_KM;
+      return true;
+    }
+
+    if (this.sites && isSiteId(id)) {
+      if (!this.sites.known(id) || !this.sites.siteWorld(id, this.tgtWorld) || !this.sites.siteVelocity(id, this.tgtVel)) return false;
+      this.beltRadius = this.sites.siteRadius(id);
       return true;
     }
 
@@ -447,6 +475,11 @@ export class Targeting implements GameModule {
     if (id.startsWith('ast:') || id.startsWith('field:')) {
       this.targetName = beltTargetName(id, this.universe.system?.name) ?? id;
       this.targetKind = id.startsWith('ast:') ? 'asteroid' : 'field';
+      return;
+    }
+    if (this.sites && isSiteId(id)) {
+      this.targetName = this.sites.siteName(id);
+      this.targetKind = this.sites.siteKind(id);
       return;
     }
     const t = this.traffic;

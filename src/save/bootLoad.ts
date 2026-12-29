@@ -43,7 +43,8 @@
 import type { Route } from '@/core/Route';
 import type { UniverseOptions } from '@/game/Universe';
 import { BEACON_NOTE_TITLE } from '@/ship/emergency';
-import { DRIVE_BUILT_KEY, driveBuiltNote, recipe, type PrintId } from '@/ship/recipes';
+import { SITE_MARKS } from '@/gen/siteIds';
+import { DRIVE_BUILT_KEY, PRINT_IDS, driveBuiltNote, recipe, type PrintId } from '@/ship/recipes';
 import { shipStats } from '@/ship/shipStats';
 import { consistentFit, type FitBuild } from './consistency';
 import { legacyLogToV1, migrate } from './migrate';
@@ -143,6 +144,18 @@ export function mergeCritical(s: Save, entries: readonly WalEntry[]): Save {
       case 'mined':
         out.world.entries.push({ ...e.payload, wallMs: e.wallMs, orbitSeconds: e.orbitSeconds });
         break;
+      case 'site': {
+        // v5 sub-plan 2: what happened there is done, and what it taught is known.
+        const { site, mark, teaches } = e.payload;
+        const at = out.world.sites.findIndex((x) => x.id === site);
+        const marks = at >= 0 ? out.world.sites[at]!.marks : [];
+        const rec = { id: site, marks: SITE_MARKS.filter((m) => m === mark || marks.includes(m)) };
+        if (at >= 0) out.world.sites[at] = rec;
+        else out.world.sites.push(rec);
+        const known = out.ship.knownRecipes;
+        if (teaches !== null) out.ship.knownRecipes = PRINT_IDS.filter((id) => id === teaches || known.includes(id));
+        break;
+      }
       case 'cargo':
         // Only the beacon's own jettison-all: a voluntary `jettison` is not the beacon's (plan 6 §7.4).
         if (e.payload.action.kind === 'jettison-all') jettisonedKg = e.payload.result.kgOut;
@@ -197,6 +210,7 @@ export function mergeCritical(s: Save, entries: readonly WalEntry[]): Save {
     frame: Math.max(0, st.parts.frame),
     circuit: Math.max(0, st.parts.circuit),
     coil: Math.max(0, st.parts.coil),
+    core: Math.max(0, st.parts.core),
   };
   if (built) {
     // [v5] Things and builds through the same whitelist a save is written

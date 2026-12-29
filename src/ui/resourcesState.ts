@@ -49,6 +49,7 @@ import { formatKg } from '@/game/miningRules';
 import { JETTISON_STEP_KG } from '@/ship/cargo';
 import { isBuildRefusal, isPartId, isPrintId, refusalText, type BuildRefusal } from '@/ship/printRules';
 import { ITEM_NAME, PART_IDS, RECIPES, costText, partWeightKg, recipe, type PartId, type PrintId, type RecipeId } from '@/ship/recipes';
+import type { Lead } from '@/game/Sites';
 import { wholeCount } from '@/ship/shipStats';
 import { READY_TEXT, actionRow, type ActionTone } from './actionRows';
 import { printStatusText } from './printRows';
@@ -84,6 +85,9 @@ export const RESOURCES_FOOTER =
   `↑↓ SELECT   ←→ COLUMN   ENTER BEAM / BUILD   ${JETTISON_LETTER} JETTISON   ` +
   `SHIFT+${JETTISON_LETTER} ALL   ${RESOURCES_LETTER} CLOSE`;
 
+/** [v5] A row whose recipe the ship has not found. */
+export const UNKNOWN_TEXT = 'UNKNOWN';
+
 export type ResourcesColumn = 'hold' | 'build';
 
 /** What a printer row says when the screen is given no refusal rule: never a false READY. */
@@ -102,6 +106,8 @@ export interface ResourcesView {
   header: string;
   /** [v5-1b] What the ship needs to leave; null with a drive. */
   goal: string | null;
+  /** [v5] Sub-plan 2: where to look for what is unknown; null when nothing is. */
+  lead: string | null;
   hold: ReadonlyArray<{ resource: Resource; text: string; selected: boolean; beam: boolean }>;
   parts: ReadonlyArray<{ part: PartId; text: string; selected: boolean }>;
   build: ReadonlyArray<{ id: RecipeId; label: string; cost: string; status: string; tone: ActionTone; selected: boolean }>;
@@ -121,11 +127,15 @@ interface Marks {
   readonly recipe?: RecipeId;
   /** The print recipes known; omitted is none. A whitelist of print ids. */
   readonly known?: readonly PrintId[];
+  /** [v5] Sub-plan 2: recipes the ship lacks but knows it lacks (CORE): a row that says UNKNOWN. */
+  readonly unknown?: readonly PrintId[];
 }
 
 export interface ResourcesViewInput extends Marks {
   /** [v5-1b] False draws the goal line; true or omitted: none. */
   readonly hasJumpDrive?: boolean;
+  /** [v5] The next step towards CORE (`Sites.lead`). */
+  readonly lead?: Lead | null;
   readonly cargo: Readonly<Record<Resource, number>>;
   readonly capacityKg: number;
   readonly selected: Resource;
@@ -212,7 +222,7 @@ function shownParts(m: Marks): PartId[] {
 
 /** The BUILD rows shown: the hand rows, then the known print rows, in RECIPES' order. */
 function shownRecipes(m: Marks): RecipeId[] {
-  const known: readonly unknown[] = Array.isArray(m.known) ? m.known : [];
+  const known: readonly unknown[] = [...(Array.isArray(m.known) ? m.known : []), ...(Array.isArray(m.unknown) ? m.unknown : [])];
   return RECIPES.filter((r) => r.by === 'hand' || (isPrintId(r.id) && known.includes(r.id))).map((r) => r.id);
 }
 
@@ -253,16 +263,41 @@ function buildIndex(m: Marks, recipes: readonly RecipeId[]): number {
  * While the drive prints its parts are spent, so the line says how far it is.
  */
 export function goalText(
-  s: Pick<ResourcesViewInput, 'hasJumpDrive' | 'parts' | 'printers'>,
+  s: Pick<ResourcesViewInput, 'hasJumpDrive' | 'parts' | 'printers' | 'unknown'>,
 ): string | null {
   if (s.hasJumpDrive !== false) return null;
   const printing = (s.printers ?? []).find((p) => p.recipe === 'jump-drive');
   if (printing) return `TO LEAVE: ${printStatusText(printing)}`;
   const drive = recipe('jump-drive');
   const parts = drive.cost.flatMap((c) =>
-    isPartId(c.item) ? [`${ITEM_NAME[c.item]} ${Math.min(heldCount(s.parts, c.item), c.n)}/${c.n}`] : [],
+    isPartId(c.item)
+      ? [isUnknown(s, c.item) && heldCount(s.parts, c.item) === 0 ? `${ITEM_NAME[c.item]} ?` : `${ITEM_NAME[c.item]} ${Math.min(heldCount(s.parts, c.item), c.n)}/${c.n}`]
+      : [],
   );
   return `TO LEAVE: ${drive.name}   ${parts.join(' · ')}`;
+}
+
+/**
+ * [v5] Sub-plan 2, S6: the one next step towards CORE, with its key, in the
+ * order the trail is walked. Shown with a drive too: the part is still unknown.
+ */
+export function leadText(lead: Lead | null | undefined): string | null {
+  if (!lead) return null;
+  const world = 'world' in lead ? lead.world.toUpperCase() : '';
+  switch (lead.step) {
+    case 'belt':
+      return 'CORE IS UNKNOWN — SEARCH THE BELT: FLY TO ANY FIELD';
+    case 'contact':
+      return 'CORE IS UNKNOWN — FLY TO THE CONTACT IN THE BELT AND SCAN IT (T)';
+    case 'world':
+      return `CORE IS UNKNOWN — FLY TO ${world} AND SCAN IT (T)`;
+    case 'outpost':
+      return `CORE IS UNKNOWN — LAND AT THE OUTPOST ON ${world} (L) AND SCAN IT (T)`;
+  }
+}
+
+function isUnknown(m: Pick<Marks, 'unknown'>, id: RecipeId): boolean {
+  return Array.isArray(m.unknown) && (m.unknown as readonly unknown[]).includes(id);
 }
 
 export function resourcesView(s: ResourcesViewInput): ResourcesView {
@@ -289,6 +324,7 @@ export function resourcesView(s: ResourcesViewInput): ResourcesView {
     const r = recipe(id);
     let status: string;
     let tone: ActionTone;
+    if (isUnknown(s, id)) return { id, label: r.name, cost: '?', status: UNKNOWN_TEXT, tone: 'blocked' as const, selected: i === buildAt };
     if (id === 'refine' || id === 'repair') {
       // The HUD's own rule (actionRow), so the screen and the HUD cannot say different things.
       const kind = id;
@@ -309,6 +345,7 @@ export function resourcesView(s: ResourcesViewInput): ResourcesView {
   return {
     header: `HOLD ${formatKg(total)} / ${formatKg(s.capacityKg)} KG`,
     goal: goalText(s),
+    lead: leadText(s.lead),
     hold,
     parts: partLines,
     build,

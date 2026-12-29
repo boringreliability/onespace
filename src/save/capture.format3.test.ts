@@ -20,7 +20,7 @@
  *
  * Runs against a REAL Universe (as capture.test.ts) with a real Printer on
  * the Universe's own play clock, ShipState and hold. Fields of format 3 are
- * reached through local types; SaveV3Schema through the schema module.
+ * reached through local types; SaveV4Schema through the schema module.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -158,10 +158,10 @@ const playSecondsOf = (s: Save): number => {
   return p;
 };
 
-function expectValidV3(s: Save): void {
-  const v3 = (schemaModule as unknown as { SaveV3Schema?: { safeParse(x: unknown): { success: boolean; error?: { issues: unknown[] } } } }).SaveV3Schema;
-  if (!v3) throw new Error('src/save/schema.ts does not export SaveV3Schema yet');
-  const p = v3.safeParse(JSON.parse(JSON.stringify(s)));
+function expectValidV4(s: Save): void {
+  const v4 = (schemaModule as unknown as { SaveV4Schema?: { safeParse(x: unknown): { success: boolean; error?: { issues: unknown[] } } } }).SaveV4Schema;
+  if (!v4) throw new Error('src/save/schema.ts does not export SaveV4Schema yet');
+  const p = v4.safeParse(JSON.parse(JSON.stringify(s)));
   expect(p.success, JSON.stringify(p.error?.issues ?? [])).toBe(true);
 }
 
@@ -187,7 +187,7 @@ describe('round trip with a fitted ship (Review Focus 7)', () => {
     // The preconditions: the live ship is as described, nothing clipped yet.
     expect(a.u.cargo.capacityKg).toBe(16_000);
     expect(a.u.cargo.snapshot()).toEqual({ ice: 4_000, metal: 4_000, silicate: 1_600, rare: 400 });
-    expect(a.u.cargo.partsSnapshot()).toEqual({ frame: 2, circuit: 0, coil: 0 });
+    expect(a.u.cargo.partsSnapshot()).toEqual({ frame: 2, circuit: 0, coil: 0, core: 0 });
     expect(tank.snapshot()).toEqual({ massKg: 22_000, capacityLossFrac: 0.08 });
     expect(a.printer.snapshot()).toEqual([{ recipe: 'frame', remainingS: 20 }]);
     const s = buildSave(a.w, null);
@@ -195,18 +195,18 @@ describe('round trip with a fitted ship (Review Focus 7)', () => {
     return s;
   }
 
-  it('Given a fitted ship, When buildSave, Then the save holds the fit, the parts, the known recipes, the build and the play clock, and is a valid format 3 save', () => {
+  it('Given a fitted ship, When buildSave, Then the save holds the fit, the parts, the known recipes, the build and the play clock, and is a valid format 4 save', () => {
     const s = fitted();
-    expect(s.format).toBe(3);
+    expect(s.format).toBe(4);
     expect(playSecondsOf(s)).toBe(1_234.5);
     const sh = ship3(s);
     expect(sh.installed).toEqual({ ...NOTHING, 'cargo-bay': 2, 'tank-section': 1 });
     expect(sh.inheritedDrive).toBe(true);
-    expect(sh.parts).toEqual({ frame: 2, circuit: 0, coil: 0 });
-    expect(sh.knownRecipes).toEqual([...PRINT_IDS]);
+    expect(sh.parts).toEqual({ frame: 2, circuit: 0, coil: 0, core: 0 });
+    expect(sh.knownRecipes).toEqual(PRINT_IDS.filter((id) => id !== 'core'));
     expect(sh.builds).toEqual([{ recipe: 'frame', remainingS: 20 }]);
     expect(s.ship.cargo).toEqual({ ice: 4_000, metal: 4_000, silicate: 1_600, rare: 400 });
-    expectValidV3(s);
+    expectValidV4(s);
   });
 
   it('Given that save, When it goes through JSON and migrate and is applied in a new game, Then fit, hold, parts, tank, loss and play clock are all exactly as saved — nothing clipped', () => {
@@ -217,7 +217,7 @@ describe('round trip with a fitted ship (Review Focus 7)', () => {
     expect(b.u.ship.inheritedDrive).toBe(true);
     expect(b.u.cargo.capacityKg).toBe(16_000);
     expect(b.u.cargo.snapshot()).toEqual({ ice: 4_000, metal: 4_000, silicate: 1_600, rare: 400 });
-    expect(b.u.cargo.partsSnapshot()).toEqual({ frame: 2, circuit: 0, coil: 0 });
+    expect(b.u.cargo.partsSnapshot()).toEqual({ frame: 2, circuit: 0, coil: 0, core: 0 });
     expect(b.u.flight.propellant!.snapshot()).toEqual({ massKg: 22_000, capacityLossFrac: 0.08 });
     expect(b.u.playSeconds).toBe(1_234.5);
     expect(b.printer.snapshot()).toEqual([{ recipe: 'frame', remainingS: 20 }]);
@@ -235,6 +235,33 @@ describe('round trip with a fitted ship (Review Focus 7)', () => {
     b.printer.settle();
     expect(b.u.cargo.parts('frame')).toBe(3);
     expect(b.printer.snapshot()).toEqual([]);
+  });
+});
+
+describe('round trip of what the sites gave (v5 sub-plan 2, format 4)', () => {
+  it('Given a ship that read and emptied a wreck, learned CORE and holds one, When saved, stored and applied in a new game, Then marks, recipe and part are all back', () => {
+    const a = live();
+    a.bare.worldState.markSite('wreck:sys-fyss:0', 'read');
+    a.bare.worldState.markSite('wreck:sys-fyss:0', 'salvaged');
+    a.bare.worldState.markSite('outpost:sys-fyss:0', 'learned');
+    a.u.ship.learn('core');
+    a.u.cargo.restore({}, { frame: 2, core: 1 });
+    const s = buildSave(a.w, null);
+    const sites = [
+      { id: 'wreck:sys-fyss:0', marks: ['read', 'salvaged'] },
+      { id: 'outpost:sys-fyss:0', marks: ['learned'] },
+    ];
+    expect(s.world.sites).toEqual(sites);
+    expectValidV4(s);
+    leave(a);
+
+    const b = live();
+    b.bare.worldState.markSite('wreck:sys-other:0', 'read');
+    expect(b.u.ship.knows('core'), 'precondition: a new ship does not know CORE').toBe(false);
+    expect(applySave(b.w, throughStorage(s))).toBe(true);
+    expect(b.bare.worldState.siteRecords()).toEqual(sites);
+    expect(b.u.ship.knows('core')).toBe(true);
+    expect(b.u.cargo.partsSnapshot()).toEqual({ frame: 2, circuit: 0, coil: 0, core: 1 });
   });
 });
 
@@ -324,15 +351,16 @@ describe('applySave — the play clock (Task 1 review)', () => {
 });
 
 describe('a v4 (format 2) save loads as the ship it was (Review Focus 1)', () => {
-  it('Given a format 2 save, When lifted and applied to a game whose ship had a CARGO BAY, no inherited drive, a build, parts and one known recipe, Then the ship is the v4 one: nothing installed, an inherited drive, no parts, no build, every recipe known, play clock 0', () => {
+  it('Given a format 2 save, When lifted and applied to a game whose ship had a CARGO BAY, no inherited drive, a build, parts and one known recipe, Then the ship is the v4 one: nothing installed, an inherited drive, no parts, no build, every recipe known but CORE, play clock 0', () => {
     const a = live();
     const built = buildSave(a.bare, null);
     leave(a);
     // The same save as a format 2 build wrote it.
-    const v2 = structuredClone(built) as unknown as { format: number; savedAt: Record<string, unknown>; ship: Record<string, unknown> };
+    const v2 = structuredClone(built) as unknown as { format: number; savedAt: Record<string, unknown>; ship: Record<string, unknown>; world: Record<string, unknown> };
     v2.format = 2;
     delete v2.savedAt.playSeconds;
     for (const k of ['installed', 'inheritedDrive', 'parts', 'knownRecipes', 'builds']) delete v2.ship[k];
+    delete v2.world.sites;
     const m = migrate(JSON.parse(JSON.stringify(v2)));
     expect(m.ok).toBe(true);
     if (!m.ok) return;
@@ -348,8 +376,8 @@ describe('a v4 (format 2) save loads as the ship it was (Review Focus 1)', () =>
     expect(b.u.ship.installed).toEqual(NOTHING);
     expect(b.u.ship.inheritedDrive).toBe(true);
     expect(b.u.ship.stats.hasJumpDrive).toBe(true);
-    expect(b.u.ship.known).toEqual([...PRINT_IDS]);
-    expect(b.u.cargo.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0 });
+    expect(b.u.ship.known).toEqual(PRINT_IDS.filter((id) => id !== 'core'));
+    expect(b.u.cargo.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0 });
     expect(b.u.cargo.capacityKg).toBe(8_000);
     expect(b.printer.snapshot()).toEqual([]);
     expect(b.u.playSeconds).toBe(0);
@@ -371,7 +399,7 @@ describe('buildSave — whatever the seams hand it, the save is valid (whitelist
       { recipe: 'coil', remainingS: 9_999 },
     ];
     const s = buildSave(withPrinter(g.bare, junkPrinter(junk)), null);
-    expectValidV3(s);
+    expectValidV4(s);
     const sh = ship3(s);
     expect(sh.installed['cargo-bay']).toBe(2);
     expect(sh.builds.some((b) => b.recipe === 'weld')).toBe(false);
@@ -388,13 +416,13 @@ describe('buildSave — whatever the seams hand it, the save is valid (whitelist
     g.u.ship.restore({ installed: { 'tank-section': 1e305 }, inheritedDrive: true });
     const s = buildSave(g.w, null);
     expect(ship3(s).installed['tank-section']).toBe(2);
-    expectValidV3(s);
+    expectValidV4(s);
   });
 
   it('Given an inherited drive and a ship that also says one JUMP DRIVE is installed, When buildSave, Then the save is still valid', () => {
     const g = live();
     g.u.ship.restore({ installed: { 'jump-drive': 1 }, inheritedDrive: true });
-    expectValidV3(buildSave(g.w, null));
+    expectValidV4(buildSave(g.w, null));
   });
 
   it('Given three FRAME builds from the seam on a 1-printer ship (stats.printers below the builds), When buildSave, Then the save holds one build and is valid (Task 4 review)', () => {
@@ -406,13 +434,13 @@ describe('buildSave — whatever the seams hand it, the save is valid (whitelist
     ];
     const s = buildSave(withPrinter(g.bare, junkPrinter(three)), null);
     expect(ship3(s).builds).toEqual([{ recipe: 'frame', remainingS: 10 }]);
-    expectValidV3(s);
+    expectValidV4(s);
   });
 
   it('Given two CARGO BAYs installed and a CARGO BAY build from the seam, When buildSave, Then the save is still valid (installed + in progress ≤ the cap)', () => {
     const g = live();
     g.u.ship.restore({ installed: { 'cargo-bay': 2 }, inheritedDrive: true });
-    expectValidV3(buildSave(withPrinter(g.bare, junkPrinter([{ recipe: 'cargo-bay', remainingS: 100 }])), null));
+    expectValidV4(buildSave(withPrinter(g.bare, junkPrinter([{ recipe: 'cargo-bay', remainingS: 100 }])), null));
   });
 
   it('Given no printer seam and a previous save with a build, When buildSave, Then the new save keeps the previous save’s builds', () => {
@@ -493,6 +521,6 @@ describe('I1 (final review) — buildSave empties the journal only once the save
     for (const seq of seqs) expect(saved.filter((x) => x === seq), `seq ${seq}`).toHaveLength(1);
     expect(new Set(saved).size).toBe(saved.length);
     expect(g.journal.size).toBe(0);
-    expectValidV3(s);
+    expectValidV4(s);
   });
 });

@@ -136,6 +136,11 @@ export interface CruiseOptions {
    * Cruise). Without it the first rock is the nearest ice-rich one.
    */
   readonly beam?: () => Resource;
+  /**
+   * [v5] Sub-plan 2: a wreck is flown to as its field, an outpost as its
+   * world (`Sites.cruiseTarget`); the target itself stays what it was.
+   */
+  readonly sites?: { cruiseTarget(id: string | null): string | null } | null;
 }
 
 /**
@@ -210,6 +215,9 @@ export class Cruise implements GameModule {
   private refusedAt = -1e9;
   /** The locked target's id, from `target:changed`; resolved against the bodies each frame. */
   private targetId: string | null = null;
+  /** [v5] The nav target is a site in or on `targetId`: an arrival leaves it targeted. */
+  private siteTarget = false;
+  private readonly sites: CruiseOptions['sites'];
   /**
    * Lever position at the moment of an orbit insertion. While the lever stays
    * there the engine is held at idle; moving it hands the throttle back.
@@ -300,6 +308,7 @@ export class Cruise implements GameModule {
     this.universe = opts.universe;
     this.belt = opts.belt ?? null;
     this.beam = opts.beam ?? null;
+    this.sites = opts.sites ?? null;
   }
 
   init(): void {
@@ -318,7 +327,8 @@ export class Cruise implements GameModule {
       // left running carries it straight back out (playtest: e = 0.997).
       bus.on('ship:recovered', () => this.cancel()),
       bus.on('target:changed', (e) => {
-        this.targetId = e.id;
+        this.targetId = this.sites ? this.sites.cruiseTarget(e.id) : e.id;
+        this.siteTarget = this.targetId !== e.id;
       }),
     );
   }
@@ -647,7 +657,7 @@ export class Cruise implements GameModule {
       bus.emit('log', { text: `ORBIT — ${toward!.spec.name.toUpperCase()}`, tone: 'good' });
       // The first rock is ready: the nearest one rich in what the beam is set
       // to (ice without a beam), else the nearest.
-      const rock = this.belt!.firstRockTarget(toward!.spec.id, flight.worldPosition, undefined, this.beam?.() ?? 'ice');
+      const rock = this.siteTarget ? null : this.belt!.firstRockTarget(toward!.spec.id, flight.worldPosition, undefined, this.beam?.() ?? 'ice');
       if (rock !== null) bus.emit('target:changed', { id: rock, name: beltTargetName(rock) });
     } else if (wasEngaged && !this.drive.engaged) {
       // The handover. In orbit if there is anything to orbit, else the

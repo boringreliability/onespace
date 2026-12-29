@@ -18,8 +18,8 @@ import { conflictCard } from './conflictScreen';
 const NOW = 1762894800000;
 
 function s3(o: { tankSections?: number; massKg: number; loss?: number; cargo?: Record<string, number>; parts?: Record<string, number> }): Save {
-  const s = structuredClone(v2golden) as unknown as Record<string, unknown> & { savedAt: object; ship: Record<string, unknown> };
-  s.format = 3;
+  const s = structuredClone(v2golden) as unknown as Record<string, unknown> & { savedAt: object; ship: Record<string, unknown>; world: object };
+  s.format = 4;
   s.savedAt = { ...s.savedAt, playSeconds: 0 };
   s.ship = {
     ...s.ship,
@@ -27,10 +27,11 @@ function s3(o: { tankSections?: number; massKg: number; loss?: number; cargo?: R
     cargo: { ice: 0, metal: 0, silicate: 0, rare: 0, ...o.cargo },
     installed: { 'cargo-bay': 0, 'tank-section': o.tankSections ?? 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 },
     inheritedDrive: true,
-    parts: { frame: 0, circuit: 0, coil: 0, ...o.parts },
+    parts: { frame: 0, circuit: 0, coil: 0, core: 0, ...o.parts },
     knownRecipes: [...PRINT_IDS],
     builds: [],
   };
+  s.world = { ...s.world, sites: [] };
   return s as unknown as Save;
 }
 

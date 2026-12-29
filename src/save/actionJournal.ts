@@ -72,6 +72,9 @@ export class ActionJournal {
         if (!e.result.ok) return;
         this.push('build', { action: e.action, result: e.result });
       }),
+      bus.on('site:action', (e) => {
+        this.push('site', { site: e.site, mark: e.mark, partsIn: { ...e.partsIn }, teaches: e.teaches });
+      }),
       bus.on('emergency:used', (e) => {
         // R13: the paying code path noted it already (noteEmergency) — one entry, one seq.
         const i = this.claims.findIndex((c) => c.kind === e.kind && c.timesUsed === e.timesUsed);

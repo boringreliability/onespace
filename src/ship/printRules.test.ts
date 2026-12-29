@@ -41,7 +41,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
 type Resource = 'ice' | 'metal' | 'silicate' | 'rare';
-type PartId = 'frame' | 'circuit' | 'coil';
+type PartId = 'frame' | 'circuit' | 'coil' | 'core';
 type ThingId = 'cargo-bay' | 'tank-section' | 'beam-emitter' | 'printer' | 'jump-drive';
 type PrintId = PartId | ThingId;
 type Installed = Readonly<Record<ThingId, number>>;
@@ -91,6 +91,7 @@ const ALL: readonly PrintId[] = Object.freeze([
   'frame',
   'circuit',
   'coil',
+  'core',
   'cargo-bay',
   'tank-section',
   'beam-emitter',
@@ -132,11 +133,12 @@ const PRICE: Readonly<Record<PrintId, Hold>> = {
   frame: hold({ metal: 400 }),
   circuit: hold({ silicate: 300, rare: 20 }),
   coil: hold({ metal: 300, rare: 40 }),
+  core: hold({}, { circuit: 4 }),
   'cargo-bay': hold({}, { frame: 3 }),
   'tank-section': hold({}, { frame: 3, circuit: 1 }),
   'beam-emitter': hold({}, { coil: 2, circuit: 1 }),
   printer: hold({}, { frame: 4, circuit: 2, coil: 1 }),
-  'jump-drive': hold({}, { frame: 6, coil: 4, circuit: 4 }),
+  'jump-drive': hold({}, { frame: 6, coil: 4, core: 1 }),
 };
 
 describe('buildRefusal: nothing in the way', () => {
@@ -266,12 +268,12 @@ describe('buildRefusal: need names the FIRST missing item, in the price\'s order
     expect(refusal(input('printer', { hold: hold({}, { frame: 4, circuit: 1 }) }))).toEqual({ reason: 'need', item: 'circuit' });
   });
 
-  it("Given 6 FRAME, no COIL and no CIRCUIT, When JUMP DRIVE is asked, Then { reason: 'need', item: 'coil' } (coil comes before circuit in its price, though PART_IDS lists circuit first)", () => {
+  it("Given 6 FRAME, no COIL and no CORE, When JUMP DRIVE is asked, Then { reason: 'need', item: 'coil' } (coil comes before core in its price)", () => {
     expect(refusal(input('jump-drive', { hold: hold({}, { frame: 6 }) }))).toEqual({ reason: 'need', item: 'coil' });
   });
 
-  it("Given 6 FRAME, 4 COIL and 3 CIRCUIT, When JUMP DRIVE is asked, Then { reason: 'need', item: 'circuit' }", () => {
-    expect(refusal(input('jump-drive', { hold: hold({}, { frame: 6, coil: 4, circuit: 3 }) }))).toEqual({ reason: 'need', item: 'circuit' });
+  it("Given 6 FRAME, 4 COIL, 4 CIRCUIT and no CORE, When JUMP DRIVE is asked, Then { reason: 'need', item: 'core' } (its circuits do not pay for it)", () => {
+    expect(refusal(input('jump-drive', { hold: hold({}, { frame: 6, coil: 4, circuit: 4 }) }))).toEqual({ reason: 'need', item: 'core' });
   });
 });
 
@@ -294,7 +296,7 @@ describe('buildRefusal: the order, one test per neighbouring pair', () => {
   });
 
   it("Given two printers, one building JUMP DRIVE, and only 5 FRAME, When JUMP DRIVE is asked, Then { reason: 'need', item: 'frame' } (need before printer-busy)", () => {
-    expect(refusal(input('jump-drive', { printers: 2, building: ['jump-drive'], hold: hold({}, { frame: 5, coil: 4, circuit: 4 }) }))).toEqual({
+    expect(refusal(input('jump-drive', { printers: 2, building: ['jump-drive'], hold: hold({}, { frame: 5, coil: 4, core: 1 }) }))).toEqual({
       reason: 'need',
       item: 'frame',
     });
@@ -389,6 +391,7 @@ describe('refusalText: the words on the screen and in the log', () => {
     ['ice', 'NEED ICE'],
     ['circuit', 'NEED CIRCUIT'],
     ['coil', 'NEED COIL'],
+    ['core', 'NEED CORE'],
   ];
   for (const [item, text] of items) {
     it(`Given { reason: 'need', item: '${item}' }, Then '${text}'`, () => {

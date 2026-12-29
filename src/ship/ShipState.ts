@@ -66,6 +66,13 @@ export class ShipState {
     return this._known.includes(id);
   }
 
+  /** v5 sub-plan 2: the ship learns a recipe, for good. True when it did not know it. Never calls onChange. */
+  learn(id: PrintId): boolean {
+    if (!(PRINT_IDS as readonly unknown[]).includes(id) || this.knows(id)) return false;
+    this._known = Object.freeze(PRINT_IDS.filter((x) => x === id || this._known.includes(x)));
+    return true;
+  }
+
   /**
    * Put the saved known recipes back, replacing what was known. Only print
    * ids survive, once each, in table order; not an array → knows nothing.

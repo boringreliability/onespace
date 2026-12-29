@@ -207,6 +207,7 @@ describe('the log texts', () => {
       speed: 'MATCH SPEED',
       'hold-full': 'HOLD FULL',
       depleted: 'DEPLETED',
+      salvaged: 'ALREADY SALVAGED',
       // CargoResult
       'nothing-to-refine': 'NO ICE',
       'tank-full': 'TANK FULL',

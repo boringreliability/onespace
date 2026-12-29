@@ -12,7 +12,7 @@ import type { Resource } from '@/gen/belt';
 import { THING_IDS, type ThingId } from './shipStats';
 
 /** Every part the printer makes, in table order. */
-export const PART_IDS = ['frame', 'circuit', 'coil'] as const;
+export const PART_IDS = ['frame', 'circuit', 'coil', 'core'] as const;
 export type PartId = (typeof PART_IDS)[number];
 
 /** Everything the printer can build: the parts, then the things. */
@@ -46,16 +46,18 @@ function row(r: Recipe): Recipe {
 }
 
 const hand = { by: 'hand', result: { kind: 'hand' }, cap: null, knownFromStart: true } as const;
-const part = (p: PartId) => ({ by: 'printer', result: { kind: 'part', part: p }, cap: null, knownFromStart: true }) as const;
+const part = (p: PartId, knownFromStart = true) => ({ by: 'printer', result: { kind: 'part', part: p }, cap: null, knownFromStart }) as const;
 const thing = (t: ThingId, cap: number) => ({ by: 'printer', result: { kind: 'thing', thing: t }, cap, knownFromStart: true }) as const;
 
-/** The ten rows, in table order. */
+/** The eleven rows, in table order. */
 export const RECIPES: readonly Recipe[] = Object.freeze([
   row({ id: 'refine', name: 'REFINE', cost: [], seconds: 8, ...hand }),
   row({ id: 'repair', name: 'REPAIR', cost: [{ item: 'metal', n: 600 }, { item: 'silicate', n: 400 }], seconds: 10, ...hand }),
   row({ id: 'frame', name: 'FRAME', cost: [{ item: 'metal', n: 400 }], seconds: 60, ...part('frame') }),
   row({ id: 'circuit', name: 'CIRCUIT', cost: [{ item: 'silicate', n: 300 }, { item: 'rare', n: 20 }], seconds: 90, ...part('circuit') }),
   row({ id: 'coil', name: 'COIL', cost: [{ item: 'metal', n: 300 }, { item: 'rare', n: 40 }], seconds: 90, ...part('coil') }),
+  // v5 sub-plan 2: the part the drive lacks; an outpost teaches it (game/Sites.ts).
+  row({ id: 'core', name: 'CORE', cost: [{ item: 'circuit', n: 4 }], seconds: 120, ...part('core', false) }),
   row({ id: 'cargo-bay', name: 'CARGO BAY', cost: [{ item: 'frame', n: 3 }], seconds: 180, ...thing('cargo-bay', 2) }),
   row({
     id: 'tank-section',
@@ -81,7 +83,7 @@ export const RECIPES: readonly Recipe[] = Object.freeze([
   row({
     id: 'jump-drive',
     name: 'JUMP DRIVE',
-    cost: [{ item: 'frame', n: 6 }, { item: 'coil', n: 4 }, { item: 'circuit', n: 4 }],
+    cost: [{ item: 'frame', n: 6 }, { item: 'coil', n: 4 }, { item: 'core', n: 1 }],
     seconds: 600,
     ...thing('jump-drive', 1),
   }),
@@ -103,12 +105,29 @@ export function priceOf(r: Recipe, item: Resource | PartId): number {
   return n;
 }
 
-/** A part weighs what its raw price weighs (DESIGN-1 §5.4). */
-const PART_WEIGHT_KG: Readonly<Record<PartId, number>> = Object.freeze(
-  Object.fromEntries(PART_IDS.map((p) => [p, recipe(p).cost.reduce((s, c) => s + c.n, 0)])) as Record<PartId, number>,
-);
+/**
+ * Prices a recipe had before, for builds a log or a WAL holds from then
+ * (v5 sub-plan 2, S8). A `build-start` paid at today's price carries
+ * `prices: 2`; one without it paid this price. A recipe not listed has only
+ * ever had one price.
+ */
+export const FORMER_COST: Readonly<Partial<Record<PrintId, Recipe['cost']>>> = Object.freeze({
+  'jump-drive': Object.freeze([{ item: 'frame', n: 6 }, { item: 'coil', n: 4 }, { item: 'circuit', n: 4 }] as const),
+});
 
-/** What one part weighs, kg: FRAME 400, CIRCUIT 320, COIL 340. */
+/** What a `build-start` paid: today's price with the stamp, the former one without. */
+export function paidCost(a: { readonly recipe: PrintId; readonly prices?: 2 }): Recipe['cost'] {
+  return a.prices === 2 ? recipe(a.recipe).cost : (FORMER_COST[a.recipe] ?? recipe(a.recipe).cost);
+}
+
+/** A part weighs what its raw price weighs (DESIGN-1 §5.4), the parts in it included. */
+const PART_WEIGHT_KG: Readonly<Record<PartId, number>> = (() => {
+  const rawKg = (id: PartId): number =>
+    recipe(id).cost.reduce((s, c) => s + c.n * ((PART_IDS as readonly string[]).includes(c.item) ? rawKg(c.item as PartId) : 1), 0);
+  return Object.freeze(Object.fromEntries(PART_IDS.map((p) => [p, rawKg(p)])) as Record<PartId, number>);
+})();
+
+/** What one part weighs, kg: FRAME 400, CIRCUIT 320, COIL 340, CORE 1,280. */
 export function partWeightKg(p: PartId): number {
   return PART_WEIGHT_KG[p];
 }
@@ -122,6 +141,7 @@ export const ITEM_NAME: Readonly<Record<Resource | PartId, string>> = Object.fre
   frame: 'FRAME',
   circuit: 'CIRCUIT',
   coil: 'COIL',
+  core: 'CORE',
 });
 
 

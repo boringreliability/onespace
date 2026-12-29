@@ -28,7 +28,7 @@ import { ShipState } from '@/ship/ShipState';
 import { Mining, type MiningWorld } from './Mining';
 import { beltRig, fyssField } from './testing/beltFixture';
 
-type PartId = 'frame' | 'circuit' | 'coil';
+type PartId = 'frame' | 'circuit' | 'coil' | 'core';
 type ThingId = 'cargo-bay' | 'tank-section' | 'beam-emitter' | 'printer' | 'jump-drive';
 type PrintId = PartId | ThingId;
 

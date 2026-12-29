@@ -174,6 +174,32 @@ export function spinMatchWeight(altKm: number): number {
   return 1 - smoothstep((altKm - SPIN_MATCH_FULL_KM) / (SPIN_MATCH_TOP_KM - SPIN_MATCH_FULL_KM));
 }
 
+// --- v5 (sites): land AT a place -------------------------------------------------
+/**
+ * The approach corridor: the field descends towards SITE_SLOPE × (ground
+ * distance − SITE_SETTLE_KM) instead of towards the ground, so the ship
+ * cannot meet a hillside on the way and only sets down once it is there.
+ */
+export const SITE_SLOPE = 0.5;
+export const SITE_SETTLE_KM = 0.1;
+/** Highest the corridor asks for, radii: a far site is flown to at this height, no higher. */
+export const SITE_CRUISE_RADII = 0.3;
+/** Ground distance inside which the horizontal braking is what RCS alone can fly, km. */
+const SITE_NEAR_KM = 40;
+/** Horizontal braking near the site, as a fraction of RCS authority. */
+const SITE_NEAR_BRAKE = 0.25;
+/** Horizontal braking further out, as a fraction of the envelope's braking. */
+const SITE_FAR_BRAKE = 0.5;
+/** The turn round the world may take this fraction of the envelope's braking. */
+const SITE_TURN_FRACTION = 0.5;
+/** And never faster than this, km/s: the thrust limiter bites towards 60. */
+const SITE_MAX_KMS = 30;
+
+/** Height the corridor holds at ground distance `sKm` from the site, km. */
+export function siteCorridorKm(sKm: number, radiusKm: number): number {
+  return Math.min(SITE_CRUISE_RADII * radiusKm, SITE_SLOPE * Math.max(0, sKm - SITE_SETTLE_KM));
+}
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -206,6 +232,14 @@ export interface AutopilotWorld {
    * frame (`surfaceSpin.spinAngularVelocity`). Absent or zero = it does not turn.
    */
   readonly spinRadS?: Vector3;
+  /**
+   * v5 (sites): the place to land at, a unit direction from the world's centre
+   * in the parent frame, as the ground stands now. Absent or null = land
+   * straight below, as before.
+   */
+  readonly siteDir?: Vector3 | null;
+  /** v5 (sites): what stands by the place, same frame: the ship turns its nose to it as it comes down. */
+  readonly siteFace?: Vector3 | null;
 }
 
 export interface Apsides {
@@ -360,6 +394,8 @@ const sRel = new Vector3();
 /** [v3-atmo] the air's horizontal velocity (ω×r) and the relative wind. */
 const sAirH = new Vector3();
 const sAirRel = new Vector3();
+/** v5 (sites): the unit tangent towards the site. */
+const sToSite = new Vector3();
 
 // ---------------------------------------------------------------------------
 // The computer
@@ -489,13 +525,16 @@ export class Autopilot {
     }
 
     // --- the field ------------------------------------------------------------
+    this.hasSite = goal === 'land' && !!world.siteDir;
+    if (this.hasSite) this.site.copy(world.siteDir!);
+    this.siteNearBrake = SITE_NEAR_BRAKE * rcsAccel;
     this.fieldAt(p, alt, world, brake, sField);
     if (goal === 'land') {
       // Phases only move forward: they are a story for the log, not state the
       // controller depends on.
       // v3 polish: horizontal speed against what the field wants there (the
       // ground's, below the blend); above it, the centre frame's as before.
-      this.groundTarget(p, alt, world, sGround);
+      this.groundTarget(p, alt, world, sGround, brake);
       sRel.subVectors(v, sGround);
       sRel.addScaledVector(sUp, -sRel.dot(sUp));
       if (this._phase === 'deorbit' && sRel.lengthSq() < 0.05 * 0.05) this._phase = 'descent';
@@ -523,7 +562,13 @@ export class Autopilot {
     // 0.5 km/s instead of 30 m/s. The terrain is taken as level over the
     // look-ahead (it is a quarter of a second).
     sAhead.copy(p).addScaledVector(v, FF_DT);
+    // v5: the site turns with its world over the look-ahead too.
+    if (this.hasSite && hasSpin(world)) {
+      sToSite.crossVectors(world.spinRadS!, this.site);
+      this.site.addScaledVector(sToSite, FF_DT).normalize();
+    }
     this.fieldAt(sAhead, alt + (sAhead.length() - r), world, brake, sFieldAhead);
+    if (this.hasSite) this.site.copy(world.siteDir!);
     this.fieldAt(p, alt, world, brake, sField); // restores lastBlend for this point
     sFf.subVectors(sFieldAhead, sField).multiplyScalar(1 / FF_DT);
     const ffMax = 2 * brake;
@@ -552,7 +597,9 @@ export class Autopilot {
     // v3 polish: likewise the landing field's ground-velocity part turns with
     // the ship (ω×v in the feed-forward), so its centripetal term is not
     // relieved a second time.
-    const spinW = goal === 'land' && hasSpin(world) ? spinMatchWeight(alt) : 0;
+    // v5: with a site the whole horizontal field is flown (and turns) with the
+    // ship at every height, so there is nothing left to relieve.
+    const spinW = this.hasSite ? 1 : goal === 'land' && hasSpin(world) ? spinMatchWeight(alt) : 0;
     const relief = goal === 'orbit' ? 1 - this.lastBlend : 1 - spinW;
     sAcc.addScaledVector(sUp, g - relief * (vh2 / r));
     // [v3-atmo] The air turns with the world (FlightModel's drag acts on
@@ -625,7 +672,11 @@ export class Autopilot {
       sRoof.copy(sUp);
     } else {
       // Level on the local horizon, keeping the current heading.
-      sAim.copy(flight.forward).addScaledVector(sUp, -flight.forward.dot(sUp));
+      // v5 (sites): or towards what stands by the site, so it is in view on the ground.
+      const face = this.hasSite && this.hoverLocked ? world.siteFace : null;
+      if (face) sAim.copy(face).multiplyScalar(p.length()).sub(p);
+      else sAim.copy(flight.forward);
+      sAim.addScaledVector(sUp, -sAim.dot(sUp));
       if (sAim.lengthSq() < 1e-8) sAim.copy(flight.up).addScaledVector(sUp, -flight.up.dot(sUp));
       if (sAim.lengthSq() < 1e-8) sAim.crossVectors(WORLD_UP, sUp);
       if (sAim.lengthSq() < 1e-8) sAim.crossVectors(WORLD_X, sUp);
@@ -665,6 +716,10 @@ export class Autopilot {
   private lastBlend = 0;
   /** v3: braking the envelope plans with once HOVER is locked, km/s². */
   private hoverBrake = 0;
+  /** v5 (sites): the place this landing is aimed at, parent frame; read only while hasSite. */
+  private readonly site = new Vector3();
+  private hasSite = false;
+  private siteNearBrake = 0;
 
   /**
    * v3: turn the setpoint towards nose `aim` / roof `roof` by at most
@@ -698,7 +753,13 @@ export class Autopilot {
       const b = this.hoverLocked ? Math.min(brake, this.hoverBrake) : brake;
       // v3 polish (D22a): plus the ground's velocity, blended in below 20 km —
       // a landing is a landing on the ground, not on the centre frame.
-      this.groundTarget(pos, altKm, world, out);
+      this.groundTarget(pos, altKm, world, out, brake);
+      if (this.hasSite) {
+        // v5: down to the corridor, not to the ground; below it, up.
+        const above = altKm - siteCorridorKm(this.siteDistanceKm(sUpF, world), world.radiusKm);
+        const vr = above > 0 ? -descentSpeedKmS(above, b) : roundedSqrt(-above, b, TAU) - TOUCHDOWN_KMS;
+        return out.addScaledVector(sUpF, vr);
+      }
       return out.addScaledVector(sUpF, -descentSpeedKmS(altKm, b));
     }
     const rTarget = orbitTargetRadius(world);
@@ -721,10 +782,42 @@ export class Autopilot {
    * `pos` — `spinMatchWeight(altKm)` of the ground's ω×r — into `out`.
    * Zero on a world that does not turn, and on the orbit leg.
    */
-  private groundTarget(pos: Vector3, altKm: number, world: AutopilotWorld, out: Vector3): Vector3 {
+  private groundTarget(pos: Vector3, altKm: number, world: AutopilotWorld, out: Vector3, brake = 0): Vector3 {
     const w = world.spinRadS;
+    if (this.hasSite) {
+      // v5: the ground's motion in full, plus the way to the site.
+      if (w && hasSpin(world)) out.crossVectors(w, pos);
+      else out.set(0, 0, 0);
+      const r = pos.length();
+      sToSite.copy(this.site).addScaledVector(pos, -this.site.dot(pos) / (r * r));
+      // Over the antipode every way is as short: take any.
+      if (sToSite.lengthSq() < 1e-12 && this.site.dot(pos) < 0) sToSite.crossVectors(pos, Math.abs(pos.y) < 0.9 * r ? WORLD_UP : WORLD_X);
+      if (sToSite.lengthSq() < 1e-24) return out;
+      sUpF.copy(pos).multiplyScalar(1 / r);
+      return out.addScaledVector(sToSite.normalize(), this.siteSpeedKmS(this.siteDistanceKm(sUpF, world), r, brake));
+    }
     if (this._goal !== 'land' || !w || !hasSpin(world)) return out.set(0, 0, 0);
     return out.crossVectors(w, pos).multiplyScalar(spinMatchWeight(altKm));
+  }
+
+  /** v5: ground distance from under `up` to the site, km. atan2: exact near 0 and near π. */
+  private siteDistanceKm(up: Vector3, world: AutopilotWorld): number {
+    const s = this.site;
+    const cross = Math.hypot(up.y * s.z - up.z * s.y, up.z * s.x - up.x * s.z, up.x * s.y - up.y * s.x);
+    return Math.atan2(cross, up.dot(s)) * world.radiusKm;
+  }
+
+  /**
+   * v5: horizontal speed the field asks for `sKm` from the site. The √ law in
+   * two pieces — RCS-gentle inside SITE_NEAR_KM, the main drive's braking
+   * outside, continuous between — capped by what the turn round the world costs.
+   */
+  private siteSpeedKmS(sKm: number, r: number, brake: number): number {
+    const near = this.siteNearBrake;
+    const v = roundedSqrt(Math.min(sKm, SITE_NEAR_KM), near, TAU);
+    const far = Math.max(0, sKm - SITE_NEAR_KM);
+    const cap = Math.min(SITE_MAX_KMS, Math.sqrt(Math.max(0, SITE_TURN_FRACTION * brake * r)));
+    return Math.min(cap, Math.sqrt(v * v + 2 * SITE_FAR_BRAKE * brake * far));
   }
 
   private idle(cmd: FlightModel['command']): void {

@@ -21,9 +21,9 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { PRINT_IDS } from '@/ship/recipes';
 import v2golden from './fixtures/v2-golden.json';
 import { migrate } from './migrate';
+import { PRINT_IDS_V3 } from './schema';
 
 type Ship3 = Record<string, unknown> & {
   installed: Record<string, number>;
@@ -65,7 +65,7 @@ function v3(): Save3 {
     installed: { 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 },
     inheritedDrive: true,
     parts: { frame: 0, circuit: 0, coil: 0 },
-    knownRecipes: [...PRINT_IDS],
+    knownRecipes: [...PRINT_IDS_V3],
     builds: [],
   };
   return s;

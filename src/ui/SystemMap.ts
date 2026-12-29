@@ -33,6 +33,9 @@ import { orbitalPosition } from '@/gen/orbit';
 import { AU, SOLAR_RADIUS, type PlanetSpec, type StarSystemSpec } from '@/gen/types';
 import { FIELD_ARRIVAL_GAP_KM, cruiseEtaSeconds, cruiseTravelSeconds } from '@/ship/CruiseDrive';
 import type { Universe } from '@/game/Universe';
+import type { Sites } from '@/game/Sites';
+import { Vector2 } from 'three';
+import { bodyTargetId } from '@/game/targets';
 import { FIELD_RADIUS_KM, beltFor, fieldOrbits, nearestFieldIndex, type BeltSpec } from '@/gen/belt';
 import type { OrbitSpec } from '@/gen/types';
 import { beltFieldName, beltNodeTarget, beltRing, chartMaxKm, radial } from '@/ui/beltChart';
@@ -87,6 +90,18 @@ interface BeltNode {
   distanceKm: number;
 }
 
+/** [v5] A wreck, an outpost, or the world one is said to be on. */
+interface SiteMarkNode {
+  /** What a click targets. */
+  readonly id: string;
+  /** What it is placed by: a site's id. */
+  readonly site: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly el: SVGPathElement;
+  readonly label: SVGTextElement;
+}
+
 /** "4 m 12 s", "1 h 06 m" — a crossing time a pilot can act on. */
 export function formatEta(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '—';
@@ -114,7 +129,14 @@ export function formatRange(km: number): string {
 
 export interface SystemMapOptions {
   readonly universe: Universe;
+  /** [v5] Sub-plan 2: the wrecks and outposts the player knows of, and the worlds a wreck points to. */
+  readonly sites?: Pick<Sites, 'targets' | 'suspects' | 'siteWorld' | 'siteName' | 'siteKind' | 'cruiseTarget'> | null;
   readonly mount?: HTMLElement;
+}
+
+/** M stows the galactic chart, but in its search field it is a letter (`Skruzvir Margin`). */
+export function stowsGalaxy(e: { readonly code: string; readonly target: unknown }): boolean {
+  return e.code === 'KeyM' && (e.target as { tagName?: string } | null)?.tagName !== 'INPUT';
 }
 
 export class SystemMap implements GameModule {
@@ -147,10 +169,17 @@ export class SystemMap implements GameModule {
   /** [v4-mining] The BELT node is the selection (exclusive with `selected`). */
   private beltSelected = false;
 
+  /**
+   * [v5] The marks drawn: one per known site, and one per world a wreck points
+   * to (its target is the world). Rebuilt when the set or a name changes.
+   */
+  private marks: SiteMarkNode[] = [];
+  private marksFor = '';
+  private markSelected: string | null = null;
   private readonly disposers: Array<() => void> = [];
   private onKey: ((e: KeyboardEvent) => void) | null = null;
 
-  constructor(opts: SystemMapOptions) {
+  constructor(private readonly opts: SystemMapOptions) {
     this.universe = opts.universe;
     this.mount =
       opts.mount ?? (document.getElementById('ui-root') as HTMLElement) ?? document.body;
@@ -196,7 +225,7 @@ export class SystemMap implements GameModule {
       // turns the key into `ui:toggle-map` — returns before reading input when
       // paused. So the chart could only ever be stowed with Escape. Chart
       // routing already lives in this module; this is the rest of it.
-      if (!this.open && this.galaxyOpen && e.code === 'KeyM') {
+      if (!this.open && this.galaxyOpen && stowsGalaxy(e)) {
         bus.emit('ui:toggle-galaxy');
         e.stopPropagation();
         e.preventDefault();
@@ -280,6 +309,9 @@ export class SystemMap implements GameModule {
     this.nodes = [];
     this.beltNode = null;
     this.beltSelected = false;
+    this.marks = [];
+    this.marksFor = '';
+    this.markSelected = null;
 
     // [v4-mining] The scale includes the belt (a belt with no planets still needs one).
     this.maxKm = chartMaxKm(sys);
@@ -413,6 +445,8 @@ export class SystemMap implements GameModule {
       }
     }
 
+    this.refreshMarks();
+
     // The ship, projected the same way as everything else.
     const sr = Math.hypot(shipWorld.x, shipWorld.z);
     const sk = radial(sr, this.maxKm) / Math.max(sr, 1e-9);
@@ -430,7 +464,82 @@ export class SystemMap implements GameModule {
     if (n) this.select(n);
   }
 
+  /** [v5] Draw the sites the player knows of where they are now. */
+  private refreshMarks(): void {
+    const sites = this.opts.sites;
+    if (!sites || !this.gBodies) return;
+    const want = [
+      ...sites.targets().map((id) => ({ id, site: id, name: sites.siteName(id), kind: sites.siteKind(id) })),
+      ...sites.suspects().map((o) => ({ id: bodyTargetId(o.bodyName), site: o.id, name: `LAST CONTACT · ${o.bodyName}`, kind: 'scan this world' })),
+    ];
+    const key = want.map((m) => `${m.id}|${m.name}|${m.kind}`).join('\n');
+    if (key !== this.marksFor) {
+      this.marksFor = key;
+      for (const m of this.marks) {
+        m.el.remove();
+        m.label.remove();
+      }
+      this.marks = want.map((m) => {
+        const el = document.createElementNS(SVG_NS, 'path');
+        el.setAttribute('class', 'os-sm2-site');
+        el.setAttribute('d', 'M0-9L9 0L0 9L-9 0Z');
+        const label = document.createElementNS(SVG_NS, 'text');
+        label.setAttribute('class', 'os-sm2-label os-sm2-sitelabel');
+        label.textContent = m.name;
+        const node: SiteMarkNode = { ...m, el, label };
+        el.addEventListener('click', () => this.selectMark(node));
+        label.addEventListener('click', () => this.selectMark(node));
+        this.gBodies!.append(el, label);
+        return node;
+      });
+    }
+    for (const m of this.marks) {
+      const shown = sites.siteWorld(m.site, this.markAt);
+      m.el.style.display = shown ? '' : 'none';
+      m.label.style.display = shown ? '' : 'none';
+      if (!shown) continue;
+      const r = Math.hypot(this.markAt.x, this.markAt.z);
+      const k = radial(r, this.maxKm) / Math.max(r, 1e-9);
+      this.markXy.set(this.markAt.x * k, this.markAt.z * k);
+      m.el.setAttribute('transform', `translate(${this.markXy.x.toFixed(2)} ${this.markXy.y.toFixed(2)})`);
+      m.el.setAttribute('data-on', this.markSelected === m.id ? '1' : '0');
+      // Above the point: the world's or the belt's own label is to its right.
+      m.label.setAttribute('x', this.markXy.x.toFixed(2));
+      m.label.setAttribute('y', (this.markXy.y - 15).toFixed(2));
+    }
+  }
+  private readonly markAt = new Vector3();
+  private readonly markXy = new Vector2();
+
+  private selectMark(m: SiteMarkNode): void {
+    this.selected = null;
+    this.beltSelected = false;
+    this.markSelected = m.id;
+    bus.emit('target:changed', { id: m.id, name: m.name });
+    this.refresh();
+  }
+
+  /** [v5] The readout for a selected mark: false when it is gone. */
+  private quoteMark(set: (k: string, v: string) => void): boolean {
+    const m = this.marks.find((x) => x.id === this.markSelected);
+    const sites = this.opts.sites;
+    if (!m || !sites || !sites.siteWorld(m.site, this.markAt)) return false;
+    const ship = this.universe.flight.worldPosition;
+    const km = this.markAt.distanceTo(ship);
+    const body = this.universe.allBodies().find((b) => bodyTargetId(b.spec.name) === sites.cruiseTarget(m.id)) ?? null;
+    set('name', m.name);
+    set('type', m.kind);
+    set('range', formatRange(km));
+    const s = body
+      ? cruiseEtaSeconds(body.world.distanceTo(ship), body.spec.radius)
+      : cruiseTravelSeconds(Math.max(km - FIELD_RADIUS_KM, 1), FIELD_ARRIVAL_GAP_KM);
+    set('eta', chartEtaText(s, this.blocked(body ? body.world : this.markAt, body?.spec ?? null)));
+    set('gravity', body ? `${body.spec.gravity.toFixed(1)} m/s²` : '—');
+    return true;
+  }
+
   private select(n: Node): void {
+    this.markSelected = null;
     this.selected = n;
     this.beltSelected = false;
     // Canonical target id (shared contract): `body:<spec.name>`.
@@ -446,6 +555,7 @@ export class SystemMap implements GameModule {
     const pick = beltNodeTarget(sys, this.universe.flight.worldPosition, this.universe.orbitSeconds);
     if (!pick) return;
     this.selected = null;
+    this.markSelected = null;
     this.beltSelected = true;
     bn.lockedK = Number(pick.id.slice(pick.id.lastIndexOf(':') + 1));
     bus.emit('target:changed', pick);
@@ -466,6 +576,7 @@ export class SystemMap implements GameModule {
       const el = this.infoEls[k];
       if (el && el.textContent !== v) el.textContent = v;
     };
+    if (this.markSelected !== null && this.quoteMark(set)) return;
     const bn = this.beltNode;
     if (this.beltSelected && bn && bn.lockedK >= 0) {
       set('name', beltFieldName(this.universe.system?.name ?? '', bn.lockedK));
@@ -642,6 +753,9 @@ const SYSMAP_CSS = /* css */ `
   stroke-width: 1; stroke-dasharray: 4 6;
 }
 .os-sm2-beltnode { fill: #c8a066; }
+.os-sm2-site { fill: rgba(116,211,240,0.18); stroke: #74d3f0; stroke-width: 1.5; cursor: pointer; pointer-events: all; }
+.os-sm2-site[data-on="1"] { fill: #74d3f0; }
+.os-sm2-sitelabel { fill: #74d3f0; text-anchor: middle; }
 .os-sm2-star { filter: drop-shadow(0 0 14px rgba(255,200,120,0.75)); }
 
 .os-sm2-body { cursor: pointer; stroke: rgba(0,0,0,0.85); stroke-width: 1.5; }

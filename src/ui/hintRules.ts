@@ -109,7 +109,7 @@ export function recordMiningEnded(counts: HintCounts, e: { readonly minedKg: num
  */
 export function recordActionEnded(
   counts: HintCounts,
-  e: { readonly kind: 'refine' | 'repair'; readonly ok: boolean },
+  e: { readonly kind: 'refine' | 'repair' | 'salvage'; readonly ok: boolean },
 ): HintCounts {
   return e.kind === 'refine' && e.ok ? recordUse(counts, 'refine') : counts;
 }

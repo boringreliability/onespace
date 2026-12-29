@@ -55,7 +55,7 @@ export class ActionFeed implements GameModule {
     const { hud, mining, targeting } = this.opts;
     hud.setActions(actionRows(this.status, mining.beamResource));
     const id = targeting.targetId;
-    hud.setSpeedOk(id !== null && id.startsWith('ast:') ? mining.speedOk : null);
+    hud.setSpeedOk(id !== null && (id.startsWith('ast:') || id.startsWith('wreck:')) ? mining.speedOk : null);
     const printer = this.opts.printer;
     if (printer && hud.setPrintRows) hud.setPrintRows(this.prints.rowsFor(printer.slots()));
   }

@@ -26,6 +26,7 @@
  *    takes its `partsOut`. A cargo jettison-all or cannibalization empties
  *    the parts too; its `kgOut` (the whole hold, parts included) is never
  *    subtracted from anything;
+ *  - site (format 4): the parts found there go in the hold;
  *  - checkpoint: its net effects are added (`build`: absent = zero).
  *
  * Nothing is clamped: the deltas were measured on the real tank and hold.
@@ -34,7 +35,7 @@
 import type { Resource } from '@/gen/belt';
 import { REPAIR_METAL_KG, REPAIR_SILICATE_KG } from '@/ship/cargo';
 import { cannibalizeLossFrac } from '@/ship/emergency';
-import { PART_IDS, PRINT_IDS, recipe, type PartId, type PrintId } from '@/ship/recipes';
+import { PART_IDS, PRINT_IDS, paidCost, recipe, type PartId, type PrintId } from '@/ship/recipes';
 import { THING_IDS, type ThingId } from '@/ship/shipStats';
 import type { ActionEntry } from './schema';
 
@@ -204,7 +205,7 @@ export function applyEntry(s: ReplayState, e: ActionEntry): void {
       switch (a.kind) {
         case 'build-start':
           b.building[a.recipe] += 1;
-          for (const c of recipe(a.recipe).cost) {
+          for (const c of paidCost(a)) {
             if (isPartId(c.item)) {
               b.parts[c.item] -= c.n;
             } else {
@@ -229,6 +230,12 @@ export function applyEntry(s: ReplayState, e: ActionEntry): void {
           void unknownKind;
         }
       }
+      break;
+    }
+    case 'site': {
+      // The marks are the world's (`world.sites`); only the parts move the ship.
+      const b = books(s);
+      for (const id of PART_IDS) b.parts[id] += e.payload.partsIn[id];
       break;
     }
     case 'mined':

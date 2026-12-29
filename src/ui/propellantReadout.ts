@@ -42,6 +42,24 @@ export function landingEstimateKg(flight: FlightModel): number {
   return m0 * (1 - Math.exp(-dv / EXHAUST_VELOCITY_KMS));
 }
 
+/** The braking a site landing plans its speed on, km/s² (half the probe's; ship/autopilot.ts). */
+const SITE_PLAN_KMS2 = 0.125;
+/** Loss factor on a site landing's two legs, down and round. Fitted to 24 measured legs (1.1–7.5 radii, 690–3 482 km). */
+const SITE_DV_FACTOR = 3.5;
+
+/**
+ * [v5] As `landingEstimateKg`, for a landing at a place `angleRad` round the
+ * world: the speed each leg reaches grows with the root of its length.
+ * Pinned by ship/siteLanding.test.ts: never under what a leg used, never over twice.
+ */
+export function siteLandingEstimateKg(flight: FlightModel, radiusKm: number, angleRad: number): number {
+  const down = Math.max(0, flight.position.length() - radiusKm);
+  const round = radiusKm * Math.max(0, angleRad);
+  const dv = SITE_DV_FACTOR * (Math.sqrt(SITE_PLAN_KMS2 * down) + Math.sqrt(SITE_PLAN_KMS2 * round));
+  const m0 = flight.config.mass + (flight.propellant?.massKg ?? 0) + Math.max(0, flight.extraMassKg);
+  return Math.max(landingEstimateKg(flight), m0 * (1 - Math.exp(-dv / EXHAUST_VELOCITY_KMS)));
+}
+
 export function autoLandVerdict(have: number, need: number): AutoLandVerdict {
   if (have >= need) return 'go';
   if (have >= 0.5 * need) return 'marginal';

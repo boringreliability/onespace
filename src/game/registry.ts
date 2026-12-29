@@ -64,6 +64,8 @@ import { RecoveryCut } from '@/game/RecoveryCut';
 import { Pause } from '@/ui/Pause';
 import { Hints } from '@/ui/Hints';
 import { Emergency } from '@/game/Emergency'; // [v4-fuel]
+import { Sites, rocksAndWrecks } from '@/game/Sites';
+import { SiteModels } from '@/render/SiteModels';
 import { Mining } from '@/game/Mining'; // [v4-mining]
 import { Printer } from '@/game/Printer'; // [v5] plan 1 task 4
 import type { Resource } from '@/gen/belt'; // [v4-resources] plan 6 task 2: the beam's choice in the save
@@ -489,16 +491,27 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
     wallMs: () => Date.now(),
     onMined: (e) => journal.noteMined(e),
   });
+  let saveGame: SaveGame | null = null;
   const belt = new Belt({ universe, worldState });
   await engine.add(belt);
   // [v5] plan 1 task 9: the first rock at a field follows the beam; Mining is
   // built below, so read late (only at an arrival).
-  const cruise: Cruise = new Cruise({ universe, belt, beam: () => mining.beamResource });
+  // [v5] sub-plan 2: the wrecks and outposts, after the Belt (this frame's field).
+  // What happens at one goes to the WAL at once (saveGame is made below).
+  const sites = new Sites({ universe, belt, worldState, onAct: () => saveGame?.criticalActions() });
+  await engine.add(sites);
+  const rocks = rocksAndWrecks(belt, sites);
+  // Landed beside an outpost, the camera is composed on it.
+  pilot.landedSubject = (out) => {
+    const o = sites.outpostHere();
+    return o !== null && sites.siteWorld(o.id, out);
+  };
+  const cruise: Cruise = new Cruise({ universe, belt, sites, beam: () => mining.beamResource });
   await engine.add(cruise);
   // [v2-p4] L: auto-land / auto-orbit. After Pilot (it overwrites the command
   // Pilot copied from the stick) and after Cruise (which also reads L).
   // Time compression after both: it judges this frame's command and autopilot.
-  const autopilot = new AutoPilot({ universe, warp, cruise, belt }); // [v3-t3] cruise: the L queue; [v4-mining] belt: L parks at a rock
+  const autopilot = new AutoPilot({ universe, warp, cruise, belt: rocks, sites }); // [v3-t3] cruise: the L queue; [v4-mining] belt: L parks at a rock
   await engine.add(autopilot);
   universe.beforeSlice = (h) => autopilot.sliceStep(h); // [v3-t3] flies per sim slice
   await engine.add(new TimeControl({ universe, warp, autopilot, hud }));
@@ -514,7 +527,8 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   // after Universe (the origin has already rebased this frame).
   const asteroids = new Asteroids({ belt, universe });
   await engine.add(asteroids);
-  const targeting = new Targeting({ universe, traffic, hud, belt });
+  await engine.add(new SiteModels({ universe, sites, worldState }));
+  const targeting = new Targeting({ universe, traffic, hud, belt, sites });
   await engine.add(targeting);
   // -- v3 T4: drive field → sky, silent events → audio, K formation ----------
   const flightSense = new FlightSense({ universe, cruise, traffic, targeting, audio, sky, belt });
@@ -522,8 +536,8 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   // ---------------------------------------------------------------------------
   // [v3-t5] cruise + targeting: the throttle block's cruise readout and ETA.
   // [v4-mining] fieldFrame + belt: VEL and the markers relative to a belt field.
-  await engine.add(new Instruments({ universe, hud, cruise, targeting, fieldFrame: flightSense, belt }));
-  await engine.add(new Scanner({ universe, traffic, targeting, belt }));
+  await engine.add(new Instruments({ universe, hud, cruise, targeting, fieldFrame: flightSense, belt, sites }));
+  await engine.add(new Scanner({ universe, traffic, targeting, belt, sites }));
   const codex = new Codex({ log: shipLog });
   await engine.add(codex);
   registerCodexShots(codex, universe, shipLog);
@@ -531,7 +545,7 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   progress(0.855, 'plotting the local chart');
   // Registered before MapMode: it owns the M key and decides when the galaxy
   // chart takes over, so it must be listening before anything can press it.
-  const systemMap = new SystemMap({ universe });
+  const systemMap = new SystemMap({ universe, sites });
   await engine.add(systemMap);
   registerSystemMapShots(systemMap);
 
@@ -546,7 +560,6 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   progress(0.865, 'arming the recovery beacon');
   // [v4-save] The one writer, made below once Emergency and Mining exist; the
   // paying code paths reach it through this late-bound hook (R2).
-  let saveGame: SaveGame | null = null;
   const critical = (used: GameEvents['emergency:used']): void => saveGame?.critical(used);
   const recovery = new RecoveryCut(universe, shipLog, critical);
   // [v4-net] The title is made last; the pause sheet reaches it through this.
@@ -569,7 +582,7 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   await engine.add(emergency);
   // [v4-mining] B/U/N. After Belt and Targeting (this frame's target and rock),
   // Cruise and the emergency exit; its in-range flag drives the 'mine' hint.
-  const mining = new Mining({ universe, belt, worldState, targeting, cruise, warp });
+  const mining = new Mining({ universe, belt, worldState, targeting, cruise, warp, sites });
   await engine.add(mining);
   // [v5] plan 1 task 4: the printer, on the play clock. After Mining, so a
   // CARGO BAY finished this frame is read by Mining's bar on the next one.
@@ -594,7 +607,7 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   // while Emergency's choice menu is up (IN EMERGENCY). [v5] plan 1 task 8: BUILD
   // asks the printer (start, its refusal, its slots), after it in the order.
   // [v5] plan 1 task 9: and the canvas, re-locked when the screen closes.
-  const resources = new Resources({ universe, mining, cruise, warp, recovery, emergency, printer, canvas: engine.renderer.domElement });
+  const resources = new Resources({ universe, mining, cruise, warp, recovery, emergency, printer, sites, canvas: engine.renderer.domElement });
   await engine.add(resources);
   // [v4-mining] plan 5: the HUD's action block and VEL's mining tone, from this
   // frame's Mining (so after it; Instruments runs before Mining exists).
@@ -602,7 +615,7 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   await engine.add(new ActionFeed({ hud, mining, targeting, printer }));
   // [v4-mining] plan 5 task 6: the beam, its glow and pebbles, from this frame's
   // operations (after Mining); the Belt carries them along with the field.
-  const miningBeams = new MiningBeams({ mining, universe, belt });
+  const miningBeams = new MiningBeams({ mining, universe, belt: rocks });
   await engine.add(miningBeams);
   // [v4-save] After Emergency and Mining: one writing tab (navigator.locks),
   // IndexedDB (memory where it is missing), the WAL on localStorage.

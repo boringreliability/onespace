@@ -126,18 +126,18 @@ describe('R4: the course to the belt', () => {
 });
 
 describe('R3: the goal on the resources screen', () => {
-  const none = { frame: 0, circuit: 0, coil: 0 };
+  const none = { frame: 0, circuit: 0, coil: 0, core: 0 };
   const idle = { slot: 0, recipe: null, progress: 0, waiting: false } as const;
 
   it('Given no drive and some parts, Then the parts aboard against the price, in the recipe order', () => {
-    expect(goalText({ hasJumpDrive: false, parts: { frame: 2, circuit: 1, coil: 0 }, printers: [idle] })).toBe(
-      'TO LEAVE: JUMP DRIVE   FRAME 2/6 · COIL 0/4 · CIRCUIT 1/4',
+    expect(goalText({ hasJumpDrive: false, parts: { frame: 2, circuit: 1, coil: 0, core: 0 }, printers: [idle] })).toBe(
+      'TO LEAVE: JUMP DRIVE   FRAME 2/6 · COIL 0/4 · CORE 0/1',
     );
   });
 
   it('Given more parts than the price, Then the count stops at the price', () => {
-    expect(goalText({ hasJumpDrive: false, parts: { frame: 9, circuit: 4, coil: 5 } })).toBe(
-      'TO LEAVE: JUMP DRIVE   FRAME 6/6 · COIL 4/4 · CIRCUIT 4/4',
+    expect(goalText({ hasJumpDrive: false, parts: { frame: 9, circuit: 4, coil: 5, core: 3 } })).toBe(
+      'TO LEAVE: JUMP DRIVE   FRAME 6/6 · COIL 4/4 · CORE 1/1',
     );
   });
 

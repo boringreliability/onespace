@@ -27,7 +27,7 @@ import { bus } from '@/core/EventBus';
 import { Cargo } from '@/ship/cargo';
 import { ShipState } from '@/ship/ShipState';
 
-type PartId = 'frame' | 'circuit' | 'coil';
+type PartId = 'frame' | 'circuit' | 'coil' | 'core';
 type ThingId = 'cargo-bay' | 'tank-section' | 'beam-emitter' | 'printer' | 'jump-drive';
 type PrintId = PartId | ThingId;
 
@@ -105,7 +105,7 @@ function rig(o: { at?: number; printers?: number; raw?: Partial<Record<'metal' |
 /** Junk goes in through `unknown`: restore must take whatever a save holds. */
 const restoreAny = (p: PrinterLike, v: unknown): void => p.restore(v as readonly SavedBuild[]);
 
-const PRINT_IDS: readonly string[] = ['frame', 'circuit', 'coil', 'cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive'];
+const PRINT_IDS: readonly string[] = ['frame', 'circuit', 'coil', 'core', 'cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive'];
 const SECONDS: Readonly<Record<string, number>> = {
   frame: 60,
   circuit: 90,
@@ -289,7 +289,7 @@ describe('Printer.restore: a whitelist', () => {
       expect(r.printer.snapshot()).toEqual([]);
       expect(r.printer.slots()[0]).toMatchObject({ recipe: null, waiting: false });
       r.at(1_000);
-      expect(r.cargo.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0 });
+      expect(r.cargo.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0 });
       expect(r.finished).toEqual([]);
     });
   }

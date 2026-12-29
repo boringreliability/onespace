@@ -1,0 +1,21 @@
+B5 start {"vs":-0.796044548599762,"alt":-3.6673564797267773,"g":false}
+B5 921 m -0.8 m/s
+B5 762 m -24.8 m/s
+B5 605 m -25.8 m/s
+B5 454 m -21.3 m/s
+B5 341 m -16.0 m/s
+B5 256 m -11.6 m/s
+B5 192 m -10.2 m/s
+B5 144 m -1.8 m/s
+B5 107 m -3.6 m/s
+B5 79 m -3.9 m/s
+B5 58 m -2.5 m/s
+B5 46 m -2.8 m/s
+B5 38 m 0.9 m/s
+B5 31 m 1.5 m/s
+B5 24 m 2.8 m/s
+B5 20 m 2.6 m/s
+B5 15 m -1.6 m/s
+B5 13 m -1.8 m/s
+B5 landed true 2.67 km [ 'TOUCHDOWN · 2.5 M/S' ]
+B5 T: CORE learned [ '[site] learned', 'LEARNED — CORE · THE PRINTER CAN BUILD IT' ]

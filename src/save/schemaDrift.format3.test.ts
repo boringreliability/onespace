@@ -108,7 +108,7 @@ describe('runtime drift — build:action, every BuildResult reason', () => {
 });
 
 describe('runtime drift — SavedBuild, as Printer.snapshot() writes it', () => {
-  it('Given a real 2-printer Printer with a FRAME 40 s in and a CIRCUIT just started, When its snapshot is the ship.builds of a format 3 save, Then migrate accepts it unchanged', () => {
+  it('Given a real 2-printer Printer with a FRAME 40 s in and a CIRCUIT just started, When its snapshot is the ship.builds of a format 4 save, Then migrate accepts it unchanged', () => {
     const cargo = new Cargo(CARGO_CAPACITY_KG);
     fill(cargo, 'metal', 400);
     fill(cargo, 'silicate', 300);
@@ -134,17 +134,18 @@ describe('runtime drift — SavedBuild, as Printer.snapshot() writes it', () => 
       { recipe: 'circuit', remainingS: 90 },
     ]);
 
-    const s = structuredClone(v2golden) as unknown as Record<string, unknown> & { savedAt: object; ship: object };
-    s.format = 3;
+    const s = structuredClone(v2golden) as unknown as Record<string, unknown> & { savedAt: object; ship: object; world: object };
+    s.format = 4;
     s.savedAt = { ...s.savedAt, playSeconds: play };
     s.ship = {
       ...s.ship,
       installed: { 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 1, 'jump-drive': 0 },
       inheritedDrive: true,
-      parts: { frame: 0, circuit: 0, coil: 0 },
+      parts: { frame: 0, circuit: 0, coil: 0, core: 0 },
       knownRecipes: [...PRINT_IDS],
       builds: structuredClone(builds),
     };
+    s.world = { ...s.world, sites: [] };
     const r = migrate(s);
     expect(r.ok, r.ok ? '' : `${r.reason}: ${r.issues.join('; ')}`).toBe(true);
     if (!r.ok) return;

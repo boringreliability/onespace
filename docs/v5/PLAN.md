@@ -15,7 +15,8 @@ for sig.
 | # | Delplan | Leverer | Afhænger af |
 |---|---|---|---|
 | 1 | [Strandet og udviklende](plan-1-stranded.md) ✅ — design: [DESIGN-1-stranded.md](DESIGN-1-stranded.md) | intet drev i et nyt spil (arvet drev for v4-saves), skibets tal udledt af det installerede, fortløbende spilletid, opskriftstabel, dele og ting, printeren (ekstra printer), BUILD og PARTS på ressourceskærmen, PRINT-rækker i HUD'en, hop-port med rækkevidde, save-format 3, tre småting fra v4's slutreview | v4 |
-| 2 | Steder | vragrester og udpost-rester; scanning, bjærgning; drevet kræver et fund | 1 |
+| 1b | Vejvisning ✅ — design og bevis: [DESIGN-1b-signposts.md](DESIGN-1b-signposts.md), [proof-1b](proof-1b/PROOF.md) | mål-linje på ressourceskærmen, grund på et afvist hop, ETA til et bælte-felt | 1 |
+| 2 | [Steder](plan-2-sites.md) ✅ — design: [DESIGN-2-sites.md](DESIGN-2-sites.md); bevis: [proof-2](proof-2/PROOF.md) | vrag og udpost; scanning, bjærgning; `L` lander ved udposten; CORE skal findes, og drevet kræver den; save-format 4 | 1 |
 | 3 | Viden skal opdages | kortet og systemet viser kun det sete | 2 |
 | 4 | Noget arbejder for dronen | minedrone i bæltet | 3 |
 | 5 | Balance | tallene lægges fast for "et par aftener"; formattrin, hvis en pris, en tid eller et loft ændres (D57) | 4 |
@@ -30,6 +31,14 @@ for sig.
 - Kør ikke en ældre fane (v4) ved siden af v5: v4-klienten overskriver v5's WAL-snapshot og dropper
   byg-poster (D57).
 - Server og klient udrulles sammen; databasen er uændret (D57).
+
+## Til release notes (delplan 2)
+
+- JUMP DRIVE kræver nu en CORE, som læres ved en udpost. Et drev, der allerede er bygget eller betalt i
+  printeren, beholdes og bygges færdigt til den gamle pris (D65).
+- Save-format 4: ældre saves løftes ved indlæsning. Server og klient udrulles sammen; databasen er
+  uændret (D65).
+- Kør ikke en ældre fane ved siden af den nye.
 
 ## Rettet i slutreviewets rettelsesrunde
 

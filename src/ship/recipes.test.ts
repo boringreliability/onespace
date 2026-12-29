@@ -42,7 +42,7 @@ import { REFINE_ACTION_S, REPAIR_ACTION_S } from '@/game/miningRules';
 import { REPAIR_METAL_KG, REPAIR_SILICATE_KG } from './cargo';
 
 type Resource = 'ice' | 'metal' | 'silicate' | 'rare';
-type PartId = 'frame' | 'circuit' | 'coil';
+type PartId = 'frame' | 'circuit' | 'coil' | 'core';
 type ThingId = 'cargo-bay' | 'tank-section' | 'beam-emitter' | 'printer' | 'jump-drive';
 type PrintId = PartId | ThingId;
 type RecipeId = 'refine' | 'repair' | PrintId;
@@ -84,15 +84,16 @@ function need<K extends keyof RecipesModule>(name: K): NonNullable<RecipesModule
 const row = (id: RecipeId): Recipe => need('recipe')(id);
 
 describe('recipes: the ids', () => {
-  it("Given the module, When PART_IDS is read, Then it is ['frame', 'circuit', 'coil']", () => {
-    expect(need('PART_IDS')).toEqual(['frame', 'circuit', 'coil']);
+  it("Given the module, When PART_IDS is read, Then it is ['frame', 'circuit', 'coil', 'core']", () => {
+    expect(need('PART_IDS')).toEqual(['frame', 'circuit', 'coil', 'core']);
   });
 
-  it('Given the module, When PRINT_IDS is read, Then it is the three parts followed by the five things, in table order', () => {
+  it('Given the module, When PRINT_IDS is read, Then it is the four parts followed by the five things, in table order', () => {
     expect(need('PRINT_IDS')).toEqual([
       'frame',
       'circuit',
       'coil',
+      'core',
       'cargo-bay',
       'tank-section',
       'beam-emitter',
@@ -103,13 +104,14 @@ describe('recipes: the ids', () => {
 });
 
 describe('recipes: the table', () => {
-  it('Given RECIPES, When its ids are read in order, Then there are ten rows: refine, repair, frame, circuit, coil, cargo-bay, tank-section, beam-emitter, printer, jump-drive', () => {
+  it('Given RECIPES, When its ids are read in order, Then there are eleven rows: refine, repair, frame, circuit, coil, core, cargo-bay, tank-section, beam-emitter, printer, jump-drive', () => {
     expect(need('RECIPES').map((r) => r.id)).toEqual([
       'refine',
       'repair',
       'frame',
       'circuit',
       'coil',
+      'core',
       'cargo-bay',
       'tank-section',
       'beam-emitter',
@@ -120,12 +122,13 @@ describe('recipes: the table', () => {
 
   it('Given every row, When recipe(id) is asked for its id, Then it returns that very row', () => {
     const all = need('RECIPES');
-    expect(all).toHaveLength(10);
+    expect(all).toHaveLength(11);
     for (const r of all) expect(row(r.id)).toBe(r);
   });
 
-  it('Given every row, When knownFromStart is read, Then all ten are known from start (§5.4: all eight printable, and the hand rows)', () => {
-    expect(need('RECIPES').map((r) => r.knownFromStart)).toEqual(Array(10).fill(true));
+  it('Given every row, When knownFromStart is read, Then all are known from start but CORE, which an outpost teaches (DESIGN-2 S5)', () => {
+    expect(need('RECIPES').filter((r) => !r.knownFromStart).map((r) => r.id)).toEqual(['core']);
+    expect(row('core').knownFromStart).toBe(false);
   });
 
   it('Given every row, When the name is read, Then it is the spec table name in upper case (choice: see header)', () => {
@@ -135,6 +138,7 @@ describe('recipes: the table', () => {
       'FRAME',
       'CIRCUIT',
       'COIL',
+      'CORE',
       'CARGO BAY',
       'TANK SECTION',
       'BEAM EMITTER',
@@ -223,6 +227,15 @@ describe('recipes: the printer rows, written out (§5.4)', () => {
     expect(r.cap).toBeNull();
   });
 
+  it('Given the core row, Then by printer, 4 CIRCUIT, 120 s, a CORE part, no cap (DESIGN-2 S5)', () => {
+    const r = row('core');
+    expect(r.by).toBe('printer');
+    expect(r.cost).toEqual([{ item: 'circuit', n: 4 }]);
+    expect(r.seconds).toBe(120);
+    expect(r.result).toEqual({ kind: 'part', part: 'core' });
+    expect(r.cap).toBeNull();
+  });
+
   it('Given the cargo-bay row, Then by printer, 3 FRAME, 180 s, the thing cargo-bay, cap 2', () => {
     const r = row('cargo-bay');
     expect(r.by).toBe('printer');
@@ -269,13 +282,13 @@ describe('recipes: the printer rows, written out (§5.4)', () => {
     expect(r.cap).toBe(1);
   });
 
-  it('Given the jump-drive row, Then by printer, 6 FRAME + 4 COIL + 4 CIRCUIT, 600 s, the thing jump-drive, cap 1', () => {
+  it('Given the jump-drive row, Then by printer, 6 FRAME + 4 COIL + 1 CORE, 600 s, the thing jump-drive, cap 1', () => {
     const r = row('jump-drive');
     expect(r.by).toBe('printer');
     expect(r.cost).toEqual([
       { item: 'frame', n: 6 },
       { item: 'coil', n: 4 },
-      { item: 'circuit', n: 4 },
+      { item: 'core', n: 1 },
     ]);
     expect(r.seconds).toBe(600);
     expect(r.result).toEqual({ kind: 'thing', thing: 'jump-drive' });
@@ -284,25 +297,27 @@ describe('recipes: the printer rows, written out (§5.4)', () => {
 });
 
 describe('recipes: what a part weighs', () => {
-  it('Given the three parts, When partWeightKg is asked, Then FRAME 400, CIRCUIT 320, COIL 340 kg', () => {
+  it('Given the four parts, When partWeightKg is asked, Then FRAME 400, CIRCUIT 320, COIL 340, CORE 1 280 kg (its 4 CIRCUIT)', () => {
     const w = need('partWeightKg');
     expect(w('frame')).toBe(400);
     expect(w('circuit')).toBe(320);
     expect(w('coil')).toBe(340);
+    expect(w('core')).toBe(1_280);
   });
 
   it('Given every part recipe, When its raw price is summed, Then the payment frees at least the part\'s weight (hold-full can never be the answer at start with today\'s numbers)', () => {
     const w = need('partWeightKg');
-    const parts: PartId[] = ['frame', 'circuit', 'coil'];
+    const parts: PartId[] = ['frame', 'circuit', 'coil', 'core'];
+    const kgOf = (item: Resource | PartId): number => ((parts as string[]).includes(item) ? w(item as PartId) : 1);
     for (const p of parts) {
-      const paid = row(p).cost.reduce((s, c) => s + c.n, 0);
+      const paid = row(p).cost.reduce((s, c) => s + c.n * kgOf(c.item), 0);
       expect(paid).toBeGreaterThanOrEqual(w(p));
     }
   });
 });
 
 describe('recipes: item names', () => {
-  it('Given ITEM_NAME, Then ICE, RARE, METAL, SILICATE, FRAME, CIRCUIT, COIL', () => {
+  it('Given ITEM_NAME, Then ICE, RARE, METAL, SILICATE, FRAME, CIRCUIT, COIL, CORE', () => {
     expect(need('ITEM_NAME')).toEqual({
       ice: 'ICE',
       rare: 'RARE',
@@ -311,6 +326,7 @@ describe('recipes: item names', () => {
       frame: 'FRAME',
       circuit: 'CIRCUIT',
       coil: 'COIL',
+      core: 'CORE',
     });
   });
 });
@@ -320,11 +336,12 @@ describe('recipes: costText', () => {
     ['frame', '400 METAL'],
     ['circuit', '300 SIL + 20 RARE'],
     ['coil', '300 METAL + 40 RARE'],
+    ['core', '4 CIRCUIT'],
     ['cargo-bay', '3 FRAME'],
     ['tank-section', '3 FRAME + 1 CIRCUIT'],
     ['beam-emitter', '2 COIL + 1 CIRCUIT'],
     ['printer', '4 FRAME 2 CIRCUIT 1 COIL'],
-    ['jump-drive', '6 FRAME 4 COIL 4 CIRCUIT'],
+    ['jump-drive', '6 FRAME 4 COIL 1 CORE'],
     ['repair', '600 METAL + 400 SIL'],
     ['refine', 'ICE → PROPELLANT'],
   ];
@@ -336,7 +353,7 @@ describe('recipes: costText', () => {
   it('Given every row in the table, When costText is asked, Then none is over 24 characters', () => {
     const text = need('costText');
     const all = need('RECIPES');
-    expect(all).toHaveLength(10);
+    expect(all).toHaveLength(11);
     for (const r of all) expect(text(r).length, `${r.id}: ${text(r)}`).toBeLessThanOrEqual(24);
   });
 });
