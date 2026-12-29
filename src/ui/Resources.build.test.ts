@@ -763,12 +763,15 @@ describe('Task 8 — the sheet\'s columns, PARTS and the printer lines', () => {
     expect(g.shown()).not.toContain('PARTS');
   });
 
-  it('Given a ship that knows only FRAME, Then BUILD shows REFINE, REPAIR and FRAME only; When it learns every recipe and the sheet redraws, Then all ten rows are shown (the rows follow the view\'s length)', () => {
+  it('Given a ship that knows only FRAME, Then BUILD shows REFINE, REPAIR, FRAME and the unknown CORE only; When it learns every recipe and the sheet redraws, Then every row is shown (the rows follow the view\'s length)', () => {
     const g = game({ known: ['frame'] });
     g.open();
     let s = g.shown();
     for (const label of ['REFINE', 'REPAIR', 'FRAME']) expect(s, label).toContain(label);
     for (const label of ['CIRCUIT', 'COIL', 'CARGO BAY', 'JUMP DRIVE']) expect(s, label).not.toContain(label);
+    // v5 sub-plan 2 (S6): CORE is the one unknown that is shown, as unknown.
+    expect(s).toContain('CORE');
+    expect(s).toContain('UNKNOWN');
     g.ship.restoreKnown([...PRINT_IDS]);
     g.key('ArrowDown'); // any key the screen redraws on
     s = g.shown();
@@ -911,7 +914,7 @@ describe('Task 8 — the review shots', () => {
     }
   });
 
-  it('Given resources-build, Then all ten BUILD rows, the mark in BUILD on CIRCUIT, mixed statuses and PRINTER 1  FRAME  62 %', async () => {
+  it('Given resources-build, Then all eleven BUILD rows, the mark in BUILD on CIRCUIT, mixed statuses and PRINTER 1  FRAME  62 %', async () => {
     const v = resourcesView(await shot('resources-build'));
     expect(v.build.map((r) => r.id)).toEqual(RECIPES.map((r) => r.id));
     expect(v.column).toBe('build');
@@ -924,7 +927,7 @@ describe('Task 8 — the review shots', () => {
 
   it('Given resources-parts, Then three kinds of parts, the mark on a part, and two printers: COIL  HOLD FULL and IDLE', async () => {
     const v = resourcesView(await shot('resources-parts'));
-    expect(v.parts.map((p) => p.part)).toEqual([...PART_IDS]);
+    expect(v.parts.map((p) => p.part)).toEqual(['frame', 'circuit', 'coil']);
     expect(v.column).toBe('hold');
     expect(v.parts.some((p) => p.selected)).toBe(true);
     expect(v.printers).toEqual(['PRINTER 1  COIL  HOLD FULL', 'PRINTER 2  IDLE']);
@@ -970,7 +973,7 @@ describe('Task 8 — the review shots', () => {
     it(`Given ${name}, Then every printer row's status is what buildRefusal gives for that very hold and some real fit (as M-2 for the old shots)`, async () => {
       const input = await shot(name);
       const v = resourcesView(input);
-      const parts = input.parts ?? { frame: 0, circuit: 0, coil: 0 };
+      const parts = input.parts ?? { frame: 0, circuit: 0, coil: 0, core: 0 };
       let held = 0;
       for (const r of ['ice', 'rare', 'metal', 'silicate'] as const) held += input.cargo[r];
       for (const p of PART_IDS) held += (parts[p] ?? 0) * partWeightKg(p);

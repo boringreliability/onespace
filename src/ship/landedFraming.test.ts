@@ -238,3 +238,21 @@ describe('composeLandedFrame', () => {
   });
 });
 
+
+describe('v5 sub-plan 2 (B6): landed beside an outpost', () => {
+  it('Given an outpost 0.3 km off, whatever side the star is on and however long the ship stands, Then both it and the hull are in frame', () => {
+    const outpost = new Vector3(0.3, 0.01, 0);
+    for (let az = 0; az < 360; az += 15) {
+      for (const elev of [-60, -5, 10, 60, 89.9]) {
+        for (const time of [0, 30, 120, 600]) {
+          const { offset, look } = frame({ sunDir: sunAt(elev, az), subjectDir: outpost.clone().normalize(), skyWeight: 0, time });
+          const lookH = look.clone().setY(0).normalize();
+          for (const [what, at] of [['outpost', outpost], ['hull', new Vector3()]] as const) {
+            const rel = at.clone().sub(offset).setY(0).normalize();
+            expect(Math.acos(Math.min(1, rel.dot(lookH))) / DEG, `${what} · star ${az}°/${elev}° · ${time} s`).toBeLessThan(28);
+          }
+        }
+      }
+    }
+  });
+});

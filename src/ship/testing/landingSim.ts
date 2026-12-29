@@ -36,6 +36,21 @@ export interface TestWorld extends AutopilotWorld {
   /** v3 polish (D22a): sidereal rotation period, s (0 = the world does not turn), and tilt. */
   readonly rotationPeriodS?: number;
   readonly axialTilt?: number;
+  /** v5 (sites): the real terrain's radius, km, in a body-fixed direction. Absent = plateau and relief. */
+  readonly terrain?: (dir: Vector3) => number;
+}
+
+/** v5 (sites): where a leg is aimed, and where it starts. */
+export interface LegAim {
+  /** What the ship should look at when it stands (body-fixed unit direction). */
+  readonly face?: Vector3;
+  /** The place to land at: a body-fixed unit direction. */
+  readonly site: Vector3;
+  /** Start direction from the world's centre (default: the opening orbit's) and distance in radii (default 1.6). */
+  readonly from?: Vector3;
+  readonly radii?: number;
+  /** Give up after this much sim time, s (default SIM_LIMIT_S; half way round a big world takes longer). */
+  readonly limitS?: number;
 }
 
 export const REMIT: TestWorld = {
@@ -94,6 +109,7 @@ export const SPINNING: readonly TestWorld[] = [
 ];
 
 export function terrainRadius(w: TestWorld, dir: Vector3): number {
+  if (w.terrain) return w.terrain(dir);
   const relief =
     w.reliefKm * 0.5 * (1 + Math.sin(dir.x * 7.1 + dir.y * 3.3) * Math.cos(dir.z * 5.7 - dir.y * 2.1));
   return w.radiusKm + w.plateauKm + relief;
@@ -128,6 +144,10 @@ export interface Leg {
   modeChangesBelowLock: number;
   /** Sim seconds flown at 10×. */
   fastSeconds: number;
+  /** v5 (sites): degrees between the nose and `face` at touchdown; absent without one. */
+  faceErrorDeg?: number;
+  /** v5 (sites): ground distance from the touchdown to the aimed site, km; NaN without one. */
+  missKm: number;
 }
 
 /**
@@ -136,7 +156,7 @@ export interface Leg {
  * autopilot is stepped per slice, as Universe will do it. `prepare` (optional)
  * sees the fresh hull before anything else touches it, e.g. to attach a tank.
  */
-export function flyLeg(w: TestWorld, auto: boolean, prepare?: (fm: FlightModel) => void): Leg {
+export function flyLeg(w: TestWorld, auto: boolean, prepare?: (fm: FlightModel) => void, aim?: LegAim): Leg {
   const fm = new FlightModel(DEFAULT_SHIP_CONFIG);
   prepare?.(fm);
   const frame: ParentBody = { position: new Vector3(), velocity: new Vector3(), mu: w.mu, radius: w.radiusKm };
@@ -159,7 +179,7 @@ export function flyLeg(w: TestWorld, auto: boolean, prepare?: (fm: FlightModel) 
     d.copy(p).divideScalar(r).applyQuaternion(spinInv);
     return r - terrainRadius(w, d);
   });
-  const pos = new Vector3(-0.8, 0.35, -0.5).normalize().multiplyScalar(w.radiusKm * 1.6);
+  const pos = (aim?.from?.clone() ?? new Vector3(-0.8, 0.35, -0.5)).normalize().multiplyScalar(w.radiusKm * (aim?.radii ?? 1.6));
   const vel = fm.orbitalVelocityAt(pos);
   fm.teleport(pos, vel, openingAttitude(vel, pos, new Quaternion()));
 
@@ -174,6 +194,7 @@ export function flyLeg(w: TestWorld, auto: boolean, prepare?: (fm: FlightModel) 
     maxRateRadS: 0,
     modeChangesBelowLock: 0,
     fastSeconds: 0,
+    missKm: Number.NaN,
   };
   offs.push(
     bus.on('ship:touchdown', ({ vertical, speed, slip }) => {
@@ -185,6 +206,13 @@ export function flyLeg(w: TestWorld, auto: boolean, prepare?: (fm: FlightModel) 
         rel.subVectors(preV, gV);
         rel.addScaledVector(up, -rel.dot(up));
         leg.slipKmS = rel.length();
+        if (aim) leg.missKm = leg.touchdowns[0]!.dir.angleTo(aim.site) * w.radiusKm;
+        if (aim?.face) {
+          const up = fm.position.clone().normalize();
+          const flat = (v: Vector3): Vector3 => v.addScaledVector(up, -v.dot(up));
+          const to = flat(aim.face.clone().applyQuaternion(spinQ).multiplyScalar(w.radiusKm).sub(fm.position));
+          leg.faceErrorDeg = (flat(fm.forward.clone()).angleTo(to) * 180) / Math.PI;
+        }
       }
     }),
     bus.on('ship:crashed', () => {
@@ -206,7 +234,7 @@ export function flyLeg(w: TestWorld, auto: boolean, prepare?: (fm: FlightModel) 
   const gV = new Vector3();
   const up = new Vector3();
   const rel = new Vector3();
-  const apWorld: AutopilotWorld = { radiusKm: w.radiusKm, mu: w.mu, atmosphereTopKm: w.atmosphereTopKm, spinRadS: omega };
+  const apWorld: AutopilotWorld = { radiusKm: w.radiusKm, mu: w.mu, atmosphereTopKm: w.atmosphereTopKm, spinRadS: omega, siteDir: aim ? aim.site.clone() : null, siteFace: aim?.face ? aim.face.clone() : null };
   const ap = new Autopilot();
   ap.engage('land', fm, apWorld);
   const slices = { count: 0, slice: 0 };
@@ -217,7 +245,7 @@ export function flyLeg(w: TestWorld, auto: boolean, prepare?: (fm: FlightModel) 
   let lastMode = ap.attitudeMode;
 
   air();
-  while (leg.simSeconds < SIM_LIMIT_S && leg.result === 'flying') {
+  while (leg.simSeconds < (aim?.limitS ?? SIM_LIMIT_S) && leg.result === 'flying') {
     const rate = auto
       ? autopilotTimeRate({ altKm: fm.altitude, rho: fm.atmosphericDensity, phase: ap.phase, hands: false })
       : 1;
@@ -234,6 +262,8 @@ export function flyLeg(w: TestWorld, auto: boolean, prepare?: (fm: FlightModel) 
       spinInv.copy(spinQ).invert();
       if (fm.grounded) fm.carryWithSurface(spinDelta.copy(spinPrev).invert().premultiply(spinQ));
       air();
+      if (aim) apWorld.siteDir!.copy(aim.site).applyQuaternion(spinQ);
+      if (aim?.face) apWorld.siteFace!.copy(aim.face).applyQuaternion(spinQ);
       leg.result = ap.step(fm, apWorld, slices.slice);
       if (leg.result !== 'flying') break;
       preP.copy(fm.position);

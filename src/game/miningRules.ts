@@ -31,6 +31,8 @@ export const MINE_MIN_KG = 0.5;
 export const REFINE_ACTION_S = recipe('refine').seconds;
 /** One repair, sim seconds (the recipe table's repair row). */
 export const REPAIR_ACTION_S = recipe('repair').seconds;
+/** One wreck emptied, sim seconds (v5 sub-plan 2, S2). */
+export const SALVAGE_ACTION_S = 20;
 
 /**
  * `'not-here'` (plan 6): the rock lacks the chosen resource. `mayMine` never
@@ -116,6 +118,7 @@ export function formatKg(kg: number): string {
 export const MINING_ABORTED_TEXT = 'MINING ABORTED';
 export const REFINING_ABORTED_TEXT = 'REFINING ABORTED';
 export const REPAIR_ABORTED_TEXT = 'REPAIR ABORTED';
+export const SALVAGE_ABORTED_TEXT = 'SALVAGE ABORTED';
 
 export function minedLog(kg: number, r: Resource): string {
   return `MINED · ${formatKg(kg)} KG ${r.toUpperCase()}`;
@@ -129,7 +132,8 @@ export function repairedLog(restoredFrac: number): string {
   return `REPAIRED · TANK +${Math.round(restoredFrac * 100)} %`;
 }
 
-export type MiningRefusal = MayMineReason | NonNullable<CargoResult['reason']>;
+/** `'salvaged'` [v5]: the wreck is empty (game/Sites.ts). */
+export type MiningRefusal = MayMineReason | 'salvaged' | NonNullable<CargoResult['reason']>;
 
 /**
  * One log line per refusal reason, the gate's and the hold's. `'not-here'` is
@@ -144,6 +148,7 @@ export const REFUSAL_LOG: Readonly<Record<Exclude<MiningRefusal, 'not-here'>, st
   speed: 'MATCH SPEED',
   'hold-full': 'HOLD FULL',
   depleted: 'DEPLETED',
+  salvaged: 'ALREADY SALVAGED',
   'nothing-to-refine': 'NO ICE',
   'tank-full': 'TANK FULL',
   insufficient: `NEED ${formatKg(REPAIR_METAL_KG)} KG METAL · ${formatKg(REPAIR_SILICATE_KG)} KG SILICATE`,

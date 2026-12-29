@@ -10,6 +10,7 @@
  */
 
 import type { Resource } from '@/gen/belt';
+import { SITE_MARKS, isSiteId, type SiteMark } from '@/gen/siteIds';
 
 export type PlayerId = 'local';
 
@@ -22,6 +23,12 @@ export interface MinedEntry {
   readonly orbitSeconds: number;
   /** Wall clock, ms since the epoch, when mined. */
   readonly wallMs: number;
+}
+
+/** v5 sub-plan 2: what has been done at one site, as the save keeps it. */
+export interface SiteRecord {
+  readonly id: string;
+  readonly marks: readonly SiteMark[];
 }
 
 export interface WorldStateClocks {
@@ -42,6 +49,7 @@ export class WorldState {
   private readonly clocks: WorldStateClocks;
   private readonly mined = new Map<string, Record<Resource, number>>();
   private readonly log: MinedEntry[] = [];
+  private readonly sites = new Map<string, Set<SiteMark>>();
 
   constructor(clocks: WorldStateClocks) {
     this.clocks = clocks;
@@ -66,6 +74,25 @@ export class WorldState {
     this.clocks.onMined?.({ ...e });
   }
 
+  /** v5 sub-plan 2: has `mark` happened at `site`? */
+  siteHas(site: string, mark: SiteMark): boolean {
+    return this.sites.get(site)?.has(mark) ?? false;
+  }
+
+  /** Record `mark` at `site`; false (and nothing changed) when it had happened, or is not one. */
+  markSite(site: string, mark: SiteMark): boolean {
+    if (!isSiteId(site) || !SITE_MARKS.includes(mark) || this.siteHas(site, mark)) return false;
+    let m = this.sites.get(site);
+    if (!m) this.sites.set(site, (m = new Set()));
+    m.add(mark);
+    return true;
+  }
+
+  /** Every site something happened at, in first-seen order; a copy. */
+  siteRecords(): SiteRecord[] {
+    return [...this.sites].map(([id, m]) => ({ id, marks: SITE_MARKS.filter((x) => m.has(x)) }));
+  }
+
   /** Every mine, oldest first. A copy: callers cannot write the world through it. */
   entries(): readonly MinedEntry[] {
     return [...this.log];
@@ -76,7 +103,9 @@ export class WorldState {
    * rebuilt from them as they are — each keeps its own clocks; nothing is
    * stamped now. Non-finite or negative kg is skipped, as recordMined does.
    */
-  restore(entries: readonly MinedEntry[]): void {
+  restore(entries: readonly MinedEntry[], sites: readonly SiteRecord[] = []): void {
+    this.sites.clear();
+    for (const s of sites) for (const m of s.marks) this.markSite(s.id, m);
     this.mined.clear();
     this.log.length = 0;
     for (const e of entries) {

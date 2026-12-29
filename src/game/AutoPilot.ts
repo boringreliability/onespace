@@ -37,7 +37,7 @@ import {
   type AutopilotPhase,
   type AutopilotRefusal,
 } from '@/ship/autopilot';
-import { autoLandVerdict, landingEstimateKg } from '@/ui/propellantReadout';
+import { autoLandVerdict, landingEstimateKg, siteLandingEstimateKg } from '@/ui/propellantReadout';
 import { beltTargetName, type Belt } from '@/game/Belt';
 import { APPROACH_FINAL_KM, Approach, approachEstimateKg } from '@/ship/approach';
 
@@ -89,7 +89,21 @@ export interface AutoPilotOptions {
    * [v4-mining] With an asteroid targeted, L parks at it (ship/approach.ts)
    * instead of landing. The target comes from `target:changed`. Absent: v3.
    */
-  readonly belt?: Pick<Belt, 'asteroidWorld' | 'asteroidVelocity' | 'asteroidSpec'> | null;
+  readonly belt?:
+    | (Pick<Belt, 'asteroidWorld' | 'asteroidVelocity'> & { asteroidSpec(id: string): { readonly radiusKm: number } | null })
+    | null;
+  /**
+   * [v5] Sub-plan 2: with an outpost on this world targeted, L lands on the
+   * pad beside it; with a wreck targeted, L parks at it (`belt` places it).
+   * The place is fixed when L is pressed: a new target does not move the leg.
+   */
+  readonly sites?: {
+    padDir(id: string | null, out: Vector3): boolean;
+    /** The structure itself, same frame. */
+    outpostDir(id: string | null, out: Vector3): boolean;
+    isWreck(id: string | null): boolean;
+    siteName(id: string): string;
+  } | null;
 }
 
 export const AUTOPILOT_DISENGAGED = 'AUTOPILOT DISENGAGED';
@@ -103,6 +117,8 @@ export const AUTOPILOT_PROPELLANT_MARGINAL = 'AUTOPILOT · PROPELLANT MARGINAL';
 export const AUTOPILOT_OFF_PROPELLANT = 'AUTOPILOT OFF · PROPELLANT';
 /** [v4-mining] L on a rock: the approach has arrived. */
 export const APPROACH_PARKED = 'PARKED · 0.3 KM — B TO MINE';
+/** [v5] L on a wreck: the same, for what B does there. */
+export const WRECK_PARKED = 'PARKED · 0.3 KM — B TO SALVAGE';
 /** [v4-mining] L on a rock outside its field's frame (FA is not referenced to the rock). */
 export const APPROACH_DENIED_FIELD = 'AUTOPILOT DENIED — NOT IN THE FIELD';
 
@@ -158,7 +174,12 @@ export class AutoPilot implements GameModule {
   /** Last frame's axes, so a takeover is a *change*, not a residue. */
   private readonly prev: InputAxes = { pitch: 0, yaw: 0, roll: 0, throttle: 0, strafeX: 0, strafeY: 0, strafeZ: 0 };
   private readonly keys = { throttleKeys: false, brake: false, boost: false, zeroThrottle: false };
-  private readonly world = { radiusKm: 1, mu: 0, atmosphereTopKm: 0, spinRadS: new Vector3() };
+  private readonly world = { radiusKm: 1, mu: 0, atmosphereTopKm: 0, spinRadS: new Vector3(), siteDir: null as Vector3 | null, siteFace: null as Vector3 | null };
+  /** [v5] The outpost this landing goes to, or null: straight down. */
+  private siteId: string | null = null;
+  private readonly pad = new Vector3();
+  private readonly face = new Vector3();
+  private readonly sites: NonNullable<AutoPilotOptions['sites']> | null;
 
   constructor(opts: AutoPilotOptions) {
     this.universe = opts.universe;
@@ -166,6 +187,7 @@ export class AutoPilot implements GameModule {
     this.preset = opts.preset ?? activeFlightPreset;
     this.cruise = opts.cruise ?? null;
     this.belt = opts.belt ?? null;
+    this.sites = opts.sites ?? null;
   }
 
   /** True while the computer has the controls — time compression reads it. */
@@ -352,12 +374,18 @@ export class AutoPilot implements GameModule {
     }
 
     const goal: AutopilotGoal = flight.grounded ? 'orbit' : 'land';
+    this.siteId = goal === 'land' && this.sites?.padDir(this.targetId, this.pad) ? this.targetId : null;
     // v4 fuel: a landing checks the tank first. No tank = v3, no check; no
     // pre-check for the climb to orbit (ruling R14).
     let marginal = false;
     const tank = flight.propellant;
     if (goal === 'land' && tank !== null) {
-      const verdict = autoLandVerdict(tank.massKg, landingEstimateKg(flight));
+      const verdict = autoLandVerdict(
+        tank.massKg,
+        this.siteId !== null
+          ? siteLandingEstimateKg(flight, parent.spec.radius, flight.position.angleTo(this.pad))
+          : landingEstimateKg(flight),
+      );
       if (verdict === 'refuse') {
         bus.emit('log', { text: AUTOPILOT_PROPELLANT_LOW, tone: 'warn' });
         return;
@@ -374,7 +402,7 @@ export class AutoPilot implements GameModule {
     input.setThrottle(0);
     bus.emit('log', {
       text: goal === 'land'
-        ? `AUTOPILOT ENGAGED — LANDING ON ${parent.spec.name.toUpperCase()}`
+        ? `AUTOPILOT ENGAGED — LANDING ${this.siteId !== null ? 'AT THE OUTPOST' : 'ON'} ${parent.spec.name.toUpperCase()}`
         : 'AUTOPILOT ENGAGED — TO ORBIT',
       tone: 'good',
     });
@@ -383,7 +411,7 @@ export class AutoPilot implements GameModule {
 
   /** [v4-mining] A rock the Belt knows. */
   private isRock(id: string | null): boolean {
-    return id !== null && id.startsWith('ast:') && !!this.belt && this.belt.asteroidSpec(id) !== null;
+    return id !== null && (id.startsWith('ast:') || !!this.sites?.isWreck(id)) && !!this.belt && this.belt.asteroidSpec(id) !== null;
   }
 
   /**
@@ -442,7 +470,7 @@ export class AutoPilot implements GameModule {
     this.approach.engage(flight, this.rockWorld, spec.radiusKm);
     this.lastPhase = this.phase;
     input.setThrottle(0);
-    bus.emit('log', { text: approachLog(beltTargetName(id) ?? id), tone: 'good' });
+    bus.emit('log', { text: approachLog(this.sites?.isWreck(id) ? this.sites.siteName(id) : (beltTargetName(id) ?? id)), tone: 'good' });
     if (marginal) bus.emit('log', { text: AUTOPILOT_PROPELLANT_MARGINAL, tone: 'warn' });
   }
 
@@ -459,7 +487,7 @@ export class AutoPilot implements GameModule {
     this.rockVel.set(flight.velocity.x - this.rockVel.x, flight.velocity.y - this.rockVel.y, flight.velocity.z - this.rockVel.z);
     if (this.approach.step(flight, this.rockWorld, this.rockVel) === 'parked') {
       this.disengage(false);
-      bus.emit('log', { text: APPROACH_PARKED, tone: 'good' });
+      bus.emit('log', { text: this.sites?.isWreck(id) ? WRECK_PARKED : APPROACH_PARKED, tone: 'good' });
     }
   }
 
@@ -491,6 +519,8 @@ export class AutoPilot implements GameModule {
     this.world.mu = p.frame.mu;
     this.world.atmosphereTopKm = p.spec.atmosphere?.thickness ?? 0;
     spinAngularVelocity(p.spec.rotationPeriod ?? 0, p.spec.axialTilt ?? 0, this.world.spinRadS);
+    this.world.siteDir = this.siteId !== null && this.sites?.padDir(this.siteId, this.pad) ? this.pad : null;
+    this.world.siteFace = this.world.siteDir && this.sites!.outpostDir(this.siteId, this.face) ? this.face : null;
   }
 
   /** Hand back. `announce` = the pilot (or the world) took it, not completion. */

@@ -24,11 +24,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { bus } from '@/core/EventBus';
-import { CARGO_CAPACITY_KG, Cargo, applyCargoAction, type CargoAction, type CargoResult, type Resource } from './cargo';
+import { CARGO_CAPACITY_KG, Cargo, applyCargoAction, partsKg, stowParts, type CargoAction, type CargoResult, type Resource } from './cargo';
 import { payBeacon } from './emergency';
 import { Propellant } from './propellant';
 
-type PartId = 'frame' | 'circuit' | 'coil';
+type PartId = 'frame' | 'circuit' | 'coil' | 'core';
 
 interface WithParts {
   parts(p: PartId): number;
@@ -54,7 +54,7 @@ function loaded(
   return c;
 }
 
-const NO_PARTS = { frame: 0, circuit: 0, coil: 0 };
+const NO_PARTS = { frame: 0, circuit: 0, coil: 0, core: 0 };
 
 type Seen = { action: CargoAction; result: CargoResult };
 let seen: Seen[] = [];
@@ -80,7 +80,7 @@ describe('Cargo: parts', () => {
     expect(c.parts('frame')).toBe(2);
     expect(c.parts('circuit')).toBe(1);
     expect(c.parts('coil')).toBe(3);
-    expect(c.partsSnapshot()).toEqual({ frame: 2, circuit: 1, coil: 3 });
+    expect(c.partsSnapshot()).toEqual({ frame: 2, circuit: 1, coil: 3, core: 0 });
   });
 
   it('Given 1 000 kg ice and 2 FRAME, When totalKg and freeKg are read, Then 1 800 and 6 200, and kg(ice) is still 1 000', () => {
@@ -125,14 +125,14 @@ describe('Cargo: parts', () => {
 describe('Cargo.restore with parts', () => {
   it('Given an 8 000 kg hold, When 10 FRAME, 10 CIRCUIT, 10 COIL and 500 kg ice are restored, Then all frames (4 000), all circuits (3 200), 2 coils (680) and 120 kg ice — whole parts first, in PART_IDS order', () => {
     const c = loaded({ ice: 500 }, { frame: 10, circuit: 10, coil: 10 });
-    expect(c.partsSnapshot()).toEqual({ frame: 10, circuit: 10, coil: 2 });
+    expect(c.partsSnapshot()).toEqual({ frame: 10, circuit: 10, coil: 2, core: 0 });
     expect(c.kg('ice')).toBe(120);
     expect(c.totalKg).toBe(8_000);
   });
 
   it('Given an 8 000 kg hold, When 25 FRAME and 1 CIRCUIT are restored, Then 20 frames fit and the circuit does not', () => {
     const c = loaded({}, { frame: 25, circuit: 1 });
-    expect(c.partsSnapshot()).toEqual({ frame: 20, circuit: 0, coil: 0 });
+    expect(c.partsSnapshot()).toEqual({ frame: 20, circuit: 0, coil: 0, core: 0 });
     expect(c.totalKg).toBe(8_000);
   });
 
@@ -157,18 +157,18 @@ describe('Cargo.restore with parts', () => {
     expect(c.totalKg).toBe(1_000);
   });
 
-  it('Given an unknown part id in the record, When restored, Then it is ignored and partsSnapshot has only the three parts', () => {
+  it('Given an unknown part id in the record, When restored, Then it is ignored and partsSnapshot has only the four parts', () => {
     const c = loaded({}, { frame: 1, gold: 4 } as unknown as Partial<Record<PartId, number>>);
     const snap = c.partsSnapshot();
-    expect(snap).toEqual({ frame: 1, circuit: 0, coil: 0 });
-    expect(Object.keys(snap).sort()).toEqual(['circuit', 'coil', 'frame']);
+    expect(snap).toEqual({ frame: 1, circuit: 0, coil: 0, core: 0 });
+    expect(Object.keys(snap).sort()).toEqual(['circuit', 'coil', 'core', 'frame']);
     expect(c.totalKg).toBe(400);
   });
 
   it('Given a parts record carrying "__proto__" (as JSON.parse makes it), When restored, Then no part comes from it and Object.prototype is untouched', () => {
     const evil = JSON.parse('{"__proto__": {"frame": 5, "polluted": 1}, "circuit": 1}') as Partial<Record<PartId, number>>;
     const c = loaded({}, evil);
-    expect(c.partsSnapshot()).toEqual({ frame: 0, circuit: 1, coil: 0 });
+    expect(c.partsSnapshot()).toEqual({ frame: 0, circuit: 1, coil: 0, core: 0 });
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(({} as Record<string, unknown>).frame).toBeUndefined();
     expect(c.totalKg).toBe(320);
@@ -252,5 +252,44 @@ describe('Review Focus 3: cannibalize-cargo with parts in the hold', () => {
     expect(r.reason).toBe('not-empty');
     expect(c.parts('coil')).toBe(2);
     expect(c.totalKg).toBe(1_180);
+  });
+});
+
+describe('stowParts: parts found at a site, all or nothing (v5 sub-plan 2)', () => {
+  const FOUND = { frame: 2, circuit: 1 };
+
+  it('Given the wreck\'s 2 FRAME and 1 CIRCUIT, When weighed, Then 1 120 kg; and one CORE is 1 280', () => {
+    expect(partsKg(FOUND)).toBe(1_120);
+    expect(partsKg({ core: 1 })).toBe(1_280);
+    expect(partsKg({})).toBe(0);
+  });
+
+  it('Given a hold with parts and raw cargo, When stowed, Then true, the counts are added and the raw cargo is as it was', () => {
+    const c = loaded({ ice: 1_000 }, { frame: 1, coil: 1 });
+    expect(stowParts(c, FOUND)).toBe(true);
+    expect(c.partsSnapshot()).toEqual({ frame: 3, circuit: 1, coil: 1, core: 0 });
+    expect(c.kg('ice')).toBe(1_000);
+    expect(c.totalKg).toBe(1_000 + 400 + 340 + 1_120);
+  });
+
+  it('Given exactly 1 120 kg free, When stowed, Then it all fits and the hold is full', () => {
+    const c = loaded({ ice: 6_880 }, {});
+    expect(stowParts(c, FOUND)).toBe(true);
+    expect(c.freeKg).toBe(0);
+  });
+
+  it('Given 1 119 kg free (both FRAMEs would fit), When stowed, Then false and nothing at all is taken aboard', () => {
+    const c = loaded({ ice: 6_881 }, {});
+    expect(stowParts(c, FOUND)).toBe(false);
+    expect(c.partsSnapshot()).toEqual(NO_PARTS);
+    expect(c.totalKg).toBe(6_881);
+  });
+
+  it('Given parts stowed, Then neither cargo:action nor build:action is announced (the site\'s own action says it)', () => {
+    const heard: string[] = [];
+    const offs = [bus.on('cargo:action', () => heard.push('cargo')), bus.on('build:action', () => heard.push('build'))];
+    stowParts(loaded({}, {}), FOUND);
+    for (const off of offs) off();
+    expect(heard).toEqual([]);
   });
 });

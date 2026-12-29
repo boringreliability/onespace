@@ -21,13 +21,13 @@ import type { z } from 'zod';
 import { bus, type GameEvents } from '@/core/EventBus';
 import { ShipLog, type LogEntry } from '@/game/Log';
 import type { SavedBuild } from '@/game/Printer';
-import { WorldState, type MinedEntry } from '@/game/worldState';
+import { WorldState, type MinedEntry, type SiteRecord } from '@/game/worldState';
 import type { PlanetSpec, ScanResult, StarSystemSpec } from '@/gen/types';
 import { Cargo, CARGO_CAPACITY_KG, applyCargoAction, type BuildAction, type BuildResult, type CargoAction, type CargoResult } from '@/ship/cargo';
 import { PROBE_TANK_CAPACITY_KG, Propellant } from '@/ship/propellant';
 import { applyAction, type PropellantAction } from '@/ship/travelCost';
 
-import { ActionEntrySchema, LogEntrySchema, LogSchema, MinedEntrySchema, SaveV3Schema } from './schema';
+import { ActionEntrySchema, LogEntrySchema, LogSchema, MinedEntrySchema, SaveV4Schema } from './schema';
 
 // --- 1. type level -----------------------------------------------------------
 
@@ -52,7 +52,10 @@ export type DriftGuards = [
   Assert<Extends<BuildAction, PayloadIn<'build'>['action']>>,
   Assert<Extends<BuildResult, PayloadIn<'build'>['result']>>,
   Assert<Extends<GameEvents['build:action'], PayloadIn<'build'>>>,
-  Assert<Extends<SavedBuild, z.input<typeof SaveV3Schema>['ship']['builds'][number]>>,
+  Assert<Extends<SavedBuild, z.input<typeof SaveV4Schema>['ship']['builds'][number]>>,
+  // v5 sub-plan 2 (format 4): the site source and the site records.
+  Assert<Extends<GameEvents['site:action'], PayloadIn<'site'>>>,
+  Assert<Extends<SiteRecord, z.input<typeof SaveV4Schema>['world']['sites'][number]>>,
 ];
 
 // --- 2. runtime ---------------------------------------------------------------

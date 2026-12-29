@@ -60,6 +60,9 @@ export const MODULE_MODES: Readonly<Record<string, readonly Mode[]>> = {
   emergency: ['flight'],
   // v4 sub-plan 2: the belt's queries follow the flight (Targeting reads them).
   belt: FLIGHT,
+  // v5 sub-plan 2: which wrecks and outposts are known, and how they look.
+  sites: FLIGHT,
+  'site-models': FLIGHT,
   // v4 sub-plan 2: B/U/N only in flight (never mid-chart); leaving flight aborts.
   mining: ['flight'],
   // v4 sub-plan 5: the HUD's action rows read Mining every frame, so the feed

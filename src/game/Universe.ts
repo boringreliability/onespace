@@ -18,6 +18,7 @@
 
 import { Color, Group, Object3D, Quaternion, Vector3 } from 'three';
 
+import type { StartPlace } from '@/gen/sites';
 import type { EngineContext, GameModule } from '@/core/Engine';
 import { bus } from '@/core/EventBus';
 import { config } from '@/core/Config';
@@ -374,7 +375,34 @@ export class Universe implements GameModule {
     // Start somewhere with something to look at: sample the arm at a third of
     // the disc radius, where star formation put the interesting neighbours.
     const start = this.pickStartSystem();
+    this.startId = start.id;
     this.enterSystem(start, ctx);
+  }
+
+  private startId: string | null = null;
+
+  /**
+   * v5 sub-plan 2: where a new game of this universe wakes, if that is in the
+   * current system; else null. A continued game was never at the start system
+   * in this session, so it is found again from the seed (once, ~the cost of a
+   * new game's boot); the save needs no field for it.
+   */
+  startPlace(): StartPlace | null {
+    if (!this.system) return null;
+    this.startId ??= this.pickStartSystem().id;
+    if (this.system.id !== this.startId) return null;
+    const hero = this.pickHeroBody();
+    const at = new Vector3(0, 0, 6 * AU);
+    if (hero) {
+      at.set(0, 0, 0);
+      for (let b: Body | null = hero; b; b = b.parent) {
+        const o = orbitalPosition(b.spec.orbit, 0);
+        at.x += o.x;
+        at.y += o.y;
+        at.z += o.z;
+      }
+    }
+    return { world: at, bodyId: hero?.spec.id ?? null };
   }
 
   // -------------------------------------------------------------------------

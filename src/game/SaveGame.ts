@@ -99,7 +99,7 @@ export interface SaveGameOptions {
 }
 
 /** Triggers that wait for the gap, in the order they are tried. */
-const GAPPED: readonly SaveReason[] = ['emergency', 'landed', 'mined', 'jettison', 'build', 'system'];
+const GAPPED: readonly SaveReason[] = ['emergency', 'landed', 'mined', 'jettison', 'build', 'site', 'system'];
 
 /**
  * R25 I4a / C1: the saves that write the WHOLE snapshot to the WAL before the
@@ -224,6 +224,10 @@ export class SaveGame implements GameModule {
       // follows on the next tick and holds the installed thing.
       bus.on('build:action', (e) => {
         if (e.result.ok) this.wanted.add('build');
+      }),
+      // [v5] sub-plan 2: something happened at a site; its parts and what it taught are paid progress.
+      bus.on('site:action', () => {
+        this.wanted.add('site');
       }),
     );
 

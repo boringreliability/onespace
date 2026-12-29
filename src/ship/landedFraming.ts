@@ -40,6 +40,8 @@ export const LANDED_CLEARANCE = 0.004;
 export const LANDED_DISTANCE = 0.07;
 /** How far the look azimuth is turned off the star's, radians (32 degrees). */
 export const SUN_AZIMUTH_OFFSET = 0.56;
+/** [v5] The same, off something standing near the ship (an outpost): it is the picture, so nearer the middle. */
+export const SUBJECT_AZIMUTH_OFFSET = 0.24;
 /** Where the hull sits horizontally off the look axis, radians, on the side away from the star. */
 const HULL_BEARING = 0.21;
 /** Look pitch for an airless world and for a full sky, radians. */
@@ -53,6 +55,11 @@ export interface LandedFramingInput {
   readonly up: Vector3;
   /** Unit direction towards the star. */
   readonly sunDir: Vector3;
+  /**
+   * [v5] Unit direction to what stands near the ship, or absent. Then the
+   * frame is composed on it as it otherwise is on the star.
+   */
+  readonly subjectDir?: Vector3 | null;
   /** Hull nose. Only used when the star is straight overhead and has no azimuth. */
   readonly shipForward: Vector3;
   /** 0 for an airless world, 1 for a full sky. Decides how much frame the sky gets. */
@@ -86,7 +93,8 @@ export function composeLandedFrame(i: LandedFramingInput, out: LandedFraming): L
   // Azimuth reference: the star's, or the hull's when the star is overhead and
   // has none. The second basis vector is up x e1, so the whole frame turns with
   // the world's vertical and never with world Y.
-  e1.copy(i.sunDir).addScaledVector(up, -i.sunDir.dot(up));
+  const main = i.subjectDir ?? i.sunDir;
+  e1.copy(main).addScaledVector(up, -main.dot(up));
   if (e1.lengthSq() < 0.05 * 0.05) {
     e1.copy(i.shipForward).addScaledVector(up, -i.shipForward.dot(up));
     if (e1.lengthSq() < 1e-8) {
@@ -105,7 +113,7 @@ export function composeLandedFrame(i: LandedFramingInput, out: LandedFraming): L
 
   const t = i.time;
   const drift = 0.1 * Math.sin(t * 0.031) + 0.05 * Math.sin(t * 0.0137 + 1.3);
-  const az = SUN_AZIMUTH_OFFSET + drift + i.yaw;
+  const az = (i.subjectDir ? SUBJECT_AZIMUTH_OFFSET : SUN_AZIMUTH_OFFSET) + drift + i.yaw;
   lookH.copy(e1).multiplyScalar(Math.cos(az)).addScaledVector(e2, Math.sin(az));
 
   // The hull, on the side of the look axis away from the star.

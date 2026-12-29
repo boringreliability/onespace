@@ -208,3 +208,8 @@ export function asteroidScan(
   lines.push(row('extractable', `${grouped(left)} kg left`));
   return { targetId: id, name, lines, kind: 'asteroid' };
 }
+
+/** v5 sub-plan 2: a wreck or an outpost: its rows, then what its log says. */
+export function siteScan(id: string, name: string, rows: readonly (readonly [string, string])[], story: readonly string[]): ScanResult {
+  return { targetId: id, name, lines: [...rows.map(([l, v]) => row(l, v)), ...story], kind: 'site' };
+}

@@ -55,6 +55,7 @@ import type { ActionState, MiningKind } from '@/game/Mining';
 import { OCCUPIED_TEXT, formatKg } from '@/game/miningRules';
 import { registerShot } from '@/game/Shots';
 import { requestPointerLockQuietly } from '@/ui/pointerLock';
+import type { Lead } from '@/game/Sites';
 import type { Printer, PrinterView } from '@/game/Printer';
 import { applyBuildAction, applyCargoAction, type Cargo } from '@/ship/cargo';
 import { buildRefusal, type BuildRefusal, type HoldView } from '@/ship/printRules';
@@ -128,11 +129,14 @@ export interface ResourcesOptions {
    * the pointer free, as before; registry.ts passes the renderer's canvas.
    */
   readonly canvas?: { requestPointerLock?: () => unknown } | null;
+  /** [v5] Sub-plan 2: the next step towards CORE (`Sites` satisfies it). Optional: no lead line. */
+  readonly sites?: { lead(): Lead | null } | null;
 }
 
 const EMPTY_HOLD: Readonly<Record<Resource, number>> = Object.freeze({ ice: 0, rare: 0, metal: 0, silicate: 0 });
-const NO_PARTS: Readonly<Record<PartId, number>> = Object.freeze({ frame: 0, circuit: 0, coil: 0 });
+const NO_PARTS: Readonly<Record<PartId, number>> = Object.freeze({ frame: 0, circuit: 0, coil: 0, core: 0 });
 const NOTHING_KNOWN: readonly PrintId[] = Object.freeze([]);
+const CORE_LACKED: readonly PrintId[] = Object.freeze(['core'] as const);
 /** The refusal row without a printer (liveView never asks then; a safe answer if it did). */
 const NO_PRINTER: BuildRefusal = Object.freeze({ reason: 'unknown' as const });
 
@@ -173,6 +177,8 @@ export class Resources implements GameModule {
   private footEl: HTMLElement | null = null;
   /** [v5-1b] The goal line under the title. */
   private goalEl: HTMLElement | null = null;
+  /** [v5] Under it: where to look for CORE. */
+  private leadEl: HTMLElement | null = null;
   private holdRows: HoldRowEls[] = [];
   private colEls: HTMLElement[] = [];
   /** [v5] PARTS under HOLD (heading and lines), the BUILD rows and the printer lines: rebuilt to the view's length. */
@@ -271,6 +277,7 @@ export class Resources implements GameModule {
         part: this.part,
         recipe: this.recipe,
         known: this.known(),
+        unknown: this.unknown(),
       },
     );
     if (r.preventDefault) e.preventDefault();
@@ -380,6 +387,12 @@ export class Resources implements GameModule {
     return this.opts.universe.ship?.known ?? NOTHING_KNOWN;
   }
 
+  /** [v5] What the ship knows it lacks: CORE, until an outpost teaches it. Without a ship: nothing. */
+  private unknown(): readonly PrintId[] {
+    const ship = this.opts.universe.ship;
+    return ship && !ship.known.includes('core') ? CORE_LACKED : NOTHING_KNOWN;
+  }
+
   /** The printer's refusal, asked per row (bound once). Without a printer: blocked, never a false READY. */
   private readonly refusal = (id: PrintId): BuildRefusal | null => {
     const printer = this.opts.printer;
@@ -405,6 +418,8 @@ export class Resources implements GameModule {
       part: this.part,
       recipe: this.recipe,
       known: this.known(),
+      unknown: this.unknown(),
+      lead: this.opts.sites?.lead() ?? null,
       hasJumpDrive: universe.ship?.stats?.hasJumpDrive,
       ...(printer ? { refusal: this.refusal, printers: printer.slots() } : {}),
     });
@@ -454,6 +469,10 @@ export class Resources implements GameModule {
     if (this.goalEl) {
       this.goalEl.textContent = v.goal ?? '';
       this.goalEl.style.display = v.goal === null ? 'none' : '';
+    }
+    if (this.leadEl) {
+      this.leadEl.textContent = v.lead ?? '';
+      this.leadEl.style.display = v.lead === null ? 'none' : '';
     }
     if (this.footEl) this.footEl.textContent = v.footer;
     // The column the mark is in is lit (HOLD and BEAM go together).
@@ -610,6 +629,9 @@ export class Resources implements GameModule {
     this.goalEl = document.createElement('div');
     this.goalEl.className = 'os-rs-goal';
     sheet.appendChild(this.goalEl);
+    this.leadEl = document.createElement('div');
+    this.leadEl.className = 'os-rs-goal os-rs-lead';
+    sheet.appendChild(this.leadEl);
 
     // One grid: the hold (mark, name, kg), the beam, then BUILD (mark, label, cost, status).
     const grid = document.createElement('div');
@@ -819,7 +841,7 @@ export function registerResourcesShots(screen: Resources): void {
             refine: READY,
             repair: blocked('nothing-to-repair'),
           },
-          { frame: 3, circuit: 1, coil: 0 },
+          { frame: 3, circuit: 1, coil: 0, core: 0 },
           [{ slot: 0, recipe: 'frame', progress: 0.625, waiting: false }],
         ),
       );
@@ -844,7 +866,7 @@ export function registerResourcesShots(screen: Resources): void {
             refine: READY,
             repair: blocked('nothing-to-repair'),
           },
-          { frame: 4, circuit: 2, coil: 1 },
+          { frame: 4, circuit: 2, coil: 1, core: 0 },
           [{ slot: 0, recipe: 'coil', progress: 1, waiting: true }, IDLE_PRINTER(1)],
           { ...NOTHING_INSTALLED, printer: 1 },
         ),

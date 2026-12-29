@@ -42,6 +42,7 @@ import type { Mode } from '@/core/Modes';
 import { bus } from '@/core/EventBus';
 import type { Resource } from '@/gen/belt';
 import type { Belt } from '@/game/Belt';
+import type { Sites } from '@/game/Sites';
 import type { WorldState } from '@/game/worldState';
 import { applyCargoAction, refineRefusal, repairRefusal, type Cargo } from '@/ship/cargo';
 import type { Propellant } from '@/ship/propellant';
@@ -65,6 +66,8 @@ import {
   REFUSAL_LOG,
   REPAIR_ABORTED_TEXT,
   REPAIR_ACTION_S,
+  SALVAGE_ABORTED_TEXT,
+  SALVAGE_ACTION_S,
   hasResource,
   mayAct,
   mayMine,
@@ -119,6 +122,8 @@ export interface MiningOptions {
   readonly targeting: { readonly targetId: string | null };
   readonly cruise: { readonly busy: boolean };
   readonly warp: { readonly phase: string };
+  /** [v5] Sub-plan 2: B on a wreck salvages it. Absent: only rocks. */
+  readonly sites?: Pick<Sites, 'isWreck' | 'siteWorld' | 'siteVelocity' | 'siteRadius' | 'salvageRefusal' | 'salvage'> | null;
 }
 
 export type MiningKind = 'mine' | 'refine' | 'repair';
@@ -148,6 +153,8 @@ interface ActionNumbers {
   readonly leftS: number;
   /** mine: the extraction's resource; else null. */
   readonly resource: Resource | null;
+  /** [v5] mine: the target is a wreck, so the row is about its salvage (`leftS` counts). */
+  readonly salvage?: boolean;
 }
 export type ActionState =
   | (ActionNumbers & { readonly kind: 'ready' })
@@ -162,30 +169,36 @@ const DONE_EPS_S = 1e-6;
 
 const RESOURCES: readonly Resource[] = ['ice', 'metal', 'silicate', 'rare'];
 
-const ABORT_TEXT: Readonly<Record<'refine' | 'repair', string>> = {
+type JobKind = 'refine' | 'repair' | 'salvage';
+
+const ABORT_TEXT: Readonly<Record<JobKind, string>> = {
+  salvage: SALVAGE_ABORTED_TEXT,
   refine: REFINING_ABORTED_TEXT,
   repair: REPAIR_ABORTED_TEXT,
 };
 
-const ACTION_S: Readonly<Record<'refine' | 'repair', number>> = {
+const ACTION_S: Readonly<Record<JobKind, number>> = {
+  salvage: SALVAGE_ACTION_S,
   refine: REFINE_ACTION_S,
   repair: REPAIR_ACTION_S,
 };
 
 /** The numbers of a state that is not running, shared through the prototype. */
-const IDLE_NUMBERS: ActionNumbers = Object.freeze({ progress: 0, shownKg: 0, leftS: 0, resource: null });
+const IDLE_NUMBERS: ActionNumbers = Object.freeze({ progress: 0, shownKg: 0, leftS: 0, resource: null, salvage: false });
+const SALVAGE_NUMBERS: ActionNumbers = Object.freeze({ ...IDLE_NUMBERS, salvage: true });
 
+const READY_SALVAGE: ActionState = Object.freeze(Object.assign(Object.create(SALVAGE_NUMBERS) as ActionNumbers, { kind: 'ready' as const }));
 const READY: ActionState = Object.freeze(Object.assign(Object.create(IDLE_NUMBERS) as ActionNumbers, { kind: 'ready' as const }));
 
 type BlockedState = { kind: 'blocked'; reason: MiningRefusal | 'cruise' | 'jump' } & ActionNumbers;
-type RunningState = { kind: 'running'; progress: number; shownKg: number; leftS: number; resource: Resource | null };
+type RunningState = { kind: 'running'; progress: number; shownKg: number; leftS: number; resource: Resource | null; salvage: boolean };
 
 function blockedState(): BlockedState {
   return Object.assign(Object.create(IDLE_NUMBERS) as ActionNumbers, { kind: 'blocked' as const, reason: 'busy' as BlockedState['reason'] });
 }
 
 function runningState(): RunningState {
-  return { kind: 'running', progress: 0, shownKg: 0, leftS: 0, resource: null };
+  return { kind: 'running', progress: 0, shownKg: 0, leftS: 0, resource: null, salvage: false };
 }
 
 const NO_OPERATIONS: readonly MiningOperation[] = Object.freeze([]);
@@ -195,7 +208,11 @@ export class Mining implements GameModule {
 
   private readonly opts: MiningOptions;
   /** The refine or repair underway; mutated in place, never reallocated per frame. */
-  private readonly job = { kind: 'refine' as 'refine' | 'repair', leftS: 0 };
+  private readonly job = { kind: 'refine' as JobKind, leftS: 0 };
+  /** [v5] The wreck a salvage runs on. */
+  private jobWreck: string | null = null;
+  /** [v5] The targeted wreck, measured like a rock; null for none. */
+  private targetWreck: string | null = null;
   private active = false;
   /** The extraction underway, or null. A new one always comes from startExtraction. */
   private ext: Extraction | null = null;
@@ -255,7 +272,7 @@ export class Mining implements GameModule {
   }
 
   /** The refine or repair underway and the sim seconds it has left, or null. An extraction is in status('mine'). */
-  get busy(): null | { readonly kind: MiningKind; readonly leftS: number } {
+  get busy(): null | { readonly kind: MiningKind | 'salvage'; readonly leftS: number } {
     return this.active ? this.job : null;
   }
 
@@ -290,7 +307,7 @@ export class Mining implements GameModule {
 
   /** The extraction underway as an operation (empty or one element). Read `mining.operations` every frame and do not keep the array: it is one of two arrays, and the single `MiningOperation` object is reused and updated in place while an extraction runs. */
   get operations(): readonly MiningOperation[] {
-    return this.ext ? this.oneOperation : NO_OPERATIONS;
+    return this.ext || this.salvaging ? this.oneOperation : NO_OPERATIONS;
   }
 
   /**
@@ -312,6 +329,16 @@ export class Mining implements GameModule {
         s.shownKg = e.minedKg + begun;
         s.leftS = 0;
         s.resource = e.resource;
+        s.salvage = false;
+        return s;
+      }
+      if (this.salvaging) {
+        const s = this.running.mine;
+        s.leftS = Math.max(0, this.job.leftS);
+        s.progress = Math.min(1, Math.max(0, 1 - s.leftS / SALVAGE_ACTION_S));
+        s.shownKg = 0;
+        s.resource = null;
+        s.salvage = true;
         return s;
       }
     } else if (this.active && this.job.kind === kind) {
@@ -332,7 +359,7 @@ export class Mining implements GameModule {
     else if (kind === 'mine') reason = this.mineRefusal();
     else if (!mayAct(g)) reason = 'busy';
     else reason = kind === 'refine' ? refineRefusal(cargo, u.flight.propellant) : repairRefusal(cargo, u.flight.propellant);
-    if (reason === null) return READY;
+    if (reason === null) return kind === 'mine' && this.targetWreck !== null ? READY_SALVAGE : READY;
     const s = this.blocked[kind];
     s.reason = reason;
     return s;
@@ -392,11 +419,13 @@ export class Mining implements GameModule {
     if (this.ext) this.extract(cargo, tank, recovered, u.simulatedSeconds);
 
     if (this.active) {
-      if (recovered || !mayAct(this.gate)) {
+      const lost = this.job.kind === 'salvage' && (this.targetWreck !== this.jobWreck || this.mineRefusal() !== null);
+      if (recovered || !mayAct(this.gate) || lost) {
         this.abort();
       } else {
         this.job.leftS -= Math.max(0, u.simulatedSeconds);
         if (this.job.leftS <= DONE_EPS_S) this.complete(cargo, tank);
+        else if (this.job.kind === 'salvage') this.placeOperation();
       }
     }
 
@@ -421,6 +450,17 @@ export class Mining implements GameModule {
     g.holdFreeKg = cargo.freeKg;
 
     const id = targeting.targetId;
+    const sites = this.opts.sites;
+    this.targetWreck = null;
+    if (sites && id !== null && sites.isWreck(id) && sites.siteWorld(id, this.astPos) && sites.siteVelocity(id, this.astVel)) {
+      // [v5] A wreck is measured as a rock of its size; what is left in it is Sites' to say.
+      this.targetWreck = id;
+      this.targetAsteroid = null;
+      this.measureRange(sites.siteRadius(id));
+      g.remainingKg = 0;
+      this.inRange = false;
+      return;
+    }
     // A destroyed rock has no spec: it is not a target (the id may linger a frame).
     const spec = id !== null && id.startsWith('ast:') ? belt.asteroidSpec(id) : null;
     if (
@@ -438,20 +478,7 @@ export class Mining implements GameModule {
       return;
     }
     this.targetAsteroid = id;
-    this.astRadiusKm = spec.radiusKm;
-    g.targetIsAsteroid = true;
-    // The ship on the rocks' clock, not up to a substep behind it.
-    const p = u.flight.renderWorldPosition ?? u.flight.worldPosition;
-    const a = this.astPos;
-    g.surfaceRangeKm = Math.hypot(a.x - p.x, a.y - p.y, a.z - p.z) - spec.radiusKm;
-    // The ship's world velocity: parent-relative plus the parent's own.
-    const v = u.flight.velocity;
-    const pv = u.shipParent?.worldVelocity;
-    const vx = v.x + (pv ? pv.x : 0);
-    const vy = v.y + (pv ? pv.y : 0);
-    const vz = v.z + (pv ? pv.z : 0);
-    const av = this.astVel;
-    g.relSpeedKmS = Math.hypot(av.x - vx, av.y - vy, av.z - vz);
+    this.measureRange(spec.radiusKm);
     let total = 0;
     for (let i = 0; i < RESOURCES.length; i++) {
       const r = RESOURCES[i]!;
@@ -462,6 +489,30 @@ export class Mining implements GameModule {
     }
     g.remainingKg = total;
     this.inRange = g.surfaceRangeKm <= MINE_RANGE_KM;
+  }
+
+  /** Range and relative speed to the thing at `astPos`, moving at `astVel`. */
+  private measureRange(radiusKm: number): void {
+    const u = this.opts.universe;
+    const g = this.gate;
+    this.astRadiusKm = radiusKm;
+    g.targetIsAsteroid = true;
+    // The ship on the rocks' clock, not up to a substep behind it.
+    const p = u.flight.renderWorldPosition ?? u.flight.worldPosition;
+    const a = this.astPos;
+    g.surfaceRangeKm = Math.hypot(a.x - p.x, a.y - p.y, a.z - p.z) - radiusKm;
+    // The ship's world velocity: parent-relative plus the parent's own.
+    const v = u.flight.velocity;
+    const pv = u.shipParent?.worldVelocity;
+    const vx = v.x + (pv ? pv.x : 0);
+    const vy = v.y + (pv ? pv.y : 0);
+    const vz = v.z + (pv ? pv.z : 0);
+    const av = this.astVel;
+    g.relSpeedKmS = Math.hypot(av.x - vx, av.y - vy, av.z - vz);
+  }
+
+  private get salvaging(): boolean {
+    return this.active && this.job.kind === 'salvage';
   }
 
   /** Why the extraction underway may not go on this frame, or null (asked once, before the bites). */
@@ -503,6 +554,14 @@ export class Mining implements GameModule {
    * beam's choice — 'not-here' ranks after every reason of the gate.
    */
   private mineRefusal(): MiningRefusal | null {
+    if (this.targetWreck !== null) {
+      // An emptied wreck says so from any range: there is nothing to go there for.
+      const why = this.opts.sites!.salvageRefusal(this.targetWreck);
+      if (why === 'salvaged') return why;
+      if (!(this.gate.surfaceRangeKm <= MINE_RANGE_KM)) return 'range';
+      if (!(this.gate.relSpeedKmS <= MINE_MAX_REL_KMS)) return 'speed';
+      return why;
+    }
     const m = mayMine(this.gate);
     if (!m.ok) return m.reason!;
     return hasResource(this.remaining, this.beam) ? null : 'not-here';
@@ -619,6 +678,17 @@ export class Mining implements GameModule {
       this.log(refusalText(refusal, this.beam), 'warn');
       return;
     }
+    if (kind === 'mine' && this.targetWreck !== null) {
+      this.jobWreck = this.targetWreck;
+      this.op.asteroidId = this.targetWreck;
+      this.op.resource = 'metal';
+      this.placeOperation();
+      this.active = true;
+      this.job.kind = 'salvage';
+      this.job.leftS = SALVAGE_ACTION_S;
+      bus.emit('action:started', { kind: 'salvage' });
+      return;
+    }
     if (kind === 'mine') {
       // The player's choice and nothing else (mineRefusal checked the rock has it).
       const r = this.beam;
@@ -645,6 +715,12 @@ export class Mining implements GameModule {
   private complete(cargo: Cargo, tank: Propellant): void {
     this.active = false;
     const kind = this.job.kind;
+    if (kind === 'salvage') {
+      const done = this.opts.sites!.salvage(this.jobWreck!);
+      this.log(done ? 'SALVAGED — PARTS ABOARD' : REFUSAL_LOG['hold-full'], done ? 'good' : 'warn');
+      this.endAction(done);
+      return;
+    }
     const res = applyCargoAction(cargo, tank, { kind });
     if (!res.ok) {
       this.log(REFUSAL_LOG[res.reason ?? 'invalid'], 'warn');

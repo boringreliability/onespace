@@ -125,7 +125,12 @@ function clampFill(p: number): number {
   return p > 0 ? (p < 1 ? p : 1) : 0; // NaN → 0
 }
 
+/** [v5] B on a wreck: the MINE row speaks of the salvage. */
+const READY_SALVAGE = `${READY_TEXT} · SALVAGE`;
+
 function textOf(kind: MiningKind, state: ActionState, beam: Resource | undefined): string {
+  if (state.salvage && state.kind === 'ready') return READY_SALVAGE;
+  if (state.salvage && state.kind === 'running') return `SALVAGE ${secondsText(wholeS(state.leftS))}`;
   if (state.kind === 'ready') return kind === 'mine' && beam !== undefined ? (READY_WITH_BEAM[beam] ?? READY_TEXT) : READY_TEXT;
   if (state.kind === 'blocked') return blockedText(state.reason, beam);
   return kind === 'mine' ? mineText(state.resource, state.shownKg) : secondsText(wholeS(state.leftS));
@@ -165,6 +170,7 @@ const builtTone: Array<ActionTone | ''> = ['', '', ''];
 const builtReason: Array<BlockedReason | null> = [null, null, null];
 const builtResource: Array<Resource | null> = [null, null, null];
 const builtNumber: number[] = [Number.NaN, Number.NaN, Number.NaN];
+const builtSalvage: boolean[] = [false, false, false];
 const builtBeam: Array<Resource | null> = [null, null, null];
 
 /**
@@ -183,7 +189,7 @@ export function actionRows(status: (kind: MiningKind) => ActionState, beam: Reso
     let n = 0;
     if (s.kind === 'blocked') reason = s.reason;
     else if (s.kind === 'running') {
-      if (kind === 'mine') {
+      if (kind === 'mine' && !s.salvage) {
         resource = s.resource;
         n = wholeKg(s.shownKg);
       } else {
@@ -195,12 +201,14 @@ export function actionRows(status: (kind: MiningKind) => ActionState, beam: Reso
       reason !== builtReason[i] ||
       resource !== builtResource[i] ||
       n !== builtNumber[i] ||
+      (s.salvage === true) !== builtSalvage[i] ||
       beam !== builtBeam[i]
     ) {
       builtTone[i] = tone;
       builtReason[i] = reason;
       builtResource[i] = resource;
       builtNumber[i] = n;
+      builtSalvage[i] = s.salvage === true;
       builtBeam[i] = beam;
       row.text = textOf(kind, s, beam);
     }

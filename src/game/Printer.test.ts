@@ -43,7 +43,7 @@ import { PROBE_TANK_CAPACITY_KG, Propellant } from '@/ship/propellant';
 import { ShipState } from '@/ship/ShipState';
 
 type Resource = 'ice' | 'metal' | 'silicate' | 'rare';
-type PartId = 'frame' | 'circuit' | 'coil';
+type PartId = 'frame' | 'circuit' | 'coil' | 'core';
 type ThingId = 'cargo-bay' | 'tank-section' | 'beam-emitter' | 'printer' | 'jump-drive';
 type PrintId = PartId | ThingId;
 
@@ -235,7 +235,7 @@ describe('Printer.start: FRAME with 400 kg metal', () => {
     const r = rig({ inheritedDrive: true, parts: { frame: 6, coil: 4, circuit: 4 } });
     expect(r.printer.start('jump-drive')).toEqual({ reason: 'cap' });
     expect(r.logs).toEqual([{ text: 'BUILT', tone: 'warn' }]);
-    expect(r.cargo.partsSnapshot()).toEqual({ frame: 6, circuit: 4, coil: 4 });
+    expect(r.cargo.partsSnapshot()).toEqual({ frame: 6, circuit: 4, coil: 4, core: 0 });
   });
 
   it("Given 2 FRAME, When start(cargo-bay), Then { need, frame } and one 'NEED FRAME' warn line", () => {
@@ -408,7 +408,7 @@ describe('Printer: things are installed the moment they are done', () => {
     expect(r.finished).toEqual([{ recipe: 'cargo-bay' }]);
     expect(r.finishes()).toHaveLength(1);
     expect(r.printer.slots()[0]).toMatchObject({ recipe: null, waiting: false });
-    expect(r.cargo.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0 });
+    expect(r.cargo.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0 });
   });
 
   it('Given a CARGO BAY due with a full hold (8 000 kg ice), When settle(), Then it is installed all the same: a thing never waits for room', () => {
@@ -433,7 +433,7 @@ describe('Printer: things are installed the moment they are done', () => {
   });
 
   it("Given a JUMP DRIVE started at 0, When the clock is 600, Then the ship has a jump drive, 'BUILT · JUMP DRIVE' is logged once (good), and build:finished { jump-drive } once", () => {
-    const r = rig({ parts: { frame: 6, coil: 4, circuit: 4 } });
+    const r = rig({ parts: { frame: 6, coil: 4, core: 1 } });
     expect(r.printer.start('jump-drive')).toBeNull();
     r.at(599.9);
     expect(r.ship.stats.hasJumpDrive).toBe(false);

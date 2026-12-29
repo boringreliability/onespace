@@ -76,6 +76,8 @@ const EPS = 1e-4;
 export interface LandedFrameSource {
   /** Unit direction to the star, render/world axes. */
   readonly sunDir: Vector3;
+  /** [v5] Unit direction to what stands near the ship, or absent (see ship/landedFraming.ts). */
+  readonly subjectDir?: Vector3 | null;
   /** 0 airless .. 1 full sky (see ship/landedFraming.ts). */
   readonly skyWeight: number;
   /**
@@ -1501,6 +1503,7 @@ export class CameraRig {
     const li = this.landedIn;
     li.up.copy(up);
     li.sunDir.copy(source.sunDir);
+    li.subjectDir = source.subjectDir ?? null;
     li.shipForward.set(0, 0, -1).applyQuaternion(shipOrientation);
     li.skyWeight = source.skyWeight;
     li.time = this.landedTime;

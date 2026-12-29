@@ -28,6 +28,7 @@ import { beltTargetName, type Belt } from '@/game/Belt';
 import { ASTEROID_SCAN_RANGE_KM, asteroidInScanRange, chooseScanTarget, type ScanBody } from '@/game/scanChoice';
 import { FIELD_RADIUS_KM, type Resource } from '@/gen/belt';
 import { bodyTargetId } from '@/game/targets';
+import type { SiteScan } from '@/game/Sites';
 
 /** Seconds the array takes to resolve a target. Long enough to feel worked for. */
 const SWEEP_TIME = 1.4;
@@ -42,6 +43,8 @@ export interface ScannerOptions {
   readonly targeting?: { readonly targetId: string | null } | null;
   /** [v4-mining] Asteroid targets are assayed through it. Absent: v3 behaviour. */
   readonly belt?: Pick<Belt, 'asteroidSpec' | 'asteroidWorld' | 'remainingKg' | 'fieldWorld'> | null;
+  /** [v5] Sub-plan 2: wrecks, and the outpost the ship stands beside. */
+  readonly sites?: { scan(targetId: string | null): SiteScan } | null;
 }
 
 export class Scanner implements GameModule {
@@ -51,6 +54,7 @@ export class Scanner implements GameModule {
   private readonly traffic: Traffic | null;
   private readonly targeting: { readonly targetId: string | null } | null;
   private readonly belt: NonNullable<ScannerOptions['belt']> | null;
+  private readonly sites: NonNullable<ScannerOptions['sites']> | null;
 
   /** Non-null while a sweep is running. */
   private pending: ScanResult | null = null;
@@ -67,6 +71,7 @@ export class Scanner implements GameModule {
     this.traffic = opts.traffic ?? null;
     this.targeting = opts.targeting ?? null;
     this.belt = opts.belt ?? null;
+    this.sites = opts.sites ?? null;
   }
 
   update(dt: number, ctx: EngineContext): void {
@@ -102,6 +107,13 @@ export class Scanner implements GameModule {
    * allocate.
    */
   private pick(): ScanResult | null {
+    const site = this.sites?.scan(this.targeting?.targetId ?? null) ?? null;
+    if (site && 'scan' in site) return site.scan;
+    if (site) {
+      bus.emit('log', { text: site.refuse, tone: 'warn' });
+      this.outOfRangeReported = true;
+      return null;
+    }
     const flight = this.universe.flight;
     const ship = flight.worldPosition;
     const nose = flight.forward;

@@ -1,6 +1,7 @@
 /**
  * Migration: the only door a stored save comes through (v4 sub-plan 3; the
- * first real upgrade, format 1 → 2: sub-plan 6; format 2 → 3: v5 sub-plan 1).
+ * first real upgrade, format 1 → 2: sub-plan 6; format 2 → 3: v5 sub-plan 1; 3 → 4: v5
+ * sub-plan 2).
  *
  * Two rules, both silent when broken:
  *  - `migrate` never throws. A bad save on boot is a message, not a crash.
@@ -17,7 +18,7 @@
  *  3. The checked raw body is lifted one format at a time by `UPGRADES[F]`,
  *     `UPGRADES[F + 1]`, … up to CURRENT_FORMAT. A step builds a new object (it
  *     never writes into its input) and changes only what its format changed.
- *  4. The lifted body is parsed with the current schema (`SaveV3Schema`); that
+ *  4. The lifted body is parsed with the current schema (`SaveV4Schema`); that
  *     is what comes back. Parsed once from the raw values, so a quaternion is
  *     normalised once, as it always was. A failure here is an upgrade step
  *     that produced a bad save: `invalid`. (A save already in the current
@@ -34,9 +35,18 @@
 
 import type { z } from 'zod';
 
-import { PART_IDS, PRINT_IDS } from '@/ship/recipes';
 import { THING_IDS } from '@/ship/shipStats';
-import { CURRENT_FORMAT, LogSchema, SaveV1Schema, SaveV2Schema, SaveV3Schema, type Save } from './schema';
+import {
+  CURRENT_FORMAT,
+  LogSchema,
+  PART_IDS_V3,
+  PRINT_IDS_V3,
+  SaveV1Schema,
+  SaveV2Schema,
+  SaveV3Schema,
+  SaveV4Schema,
+  type Save,
+} from './schema';
 
 export type MigrateResult =
   | { ok: true; save: Save; migratedFrom: number }
@@ -46,13 +56,14 @@ type Raw = Record<string, unknown>;
 
 /**
  * The schema each readable format is checked against BEFORE it is lifted
- * (step 2). The entry for CURRENT_FORMAT must be SaveV3Schema (migrate.ts
+ * (step 2). The entry for CURRENT_FORMAT must be SaveV4Schema (migrate.ts
  * returns its output as a `Save`).
  */
 const SCHEMAS: Readonly<Record<number, z.ZodType>> = {
   1: SaveV1Schema,
   2: SaveV2Schema,
   3: SaveV3Schema,
+  4: SaveV4Schema,
 };
 
 /** `{ id: 0 }` for every id, a fresh object each call. */
@@ -86,10 +97,39 @@ const UPGRADES: Readonly<Record<number, (raw: Raw) => Raw>> = {
       ...(raw.ship as Raw),
       installed: zeros(THING_IDS),
       inheritedDrive: true,
-      parts: zeros(PART_IDS),
-      knownRecipes: [...PRINT_IDS],
+      parts: zeros(PART_IDS_V3),
+      knownRecipes: [...PRINT_IDS_V3],
       builds: [],
     },
+  }),
+  /**
+   * 3 → 4 (v5 sub-plan 2): no CORE aboard and none known (an outpost teaches
+   * it), no site visited. A drive owned or in a printer stays as it is, and
+   * so does every recipe known. No action is rewritten: a build of the drive
+   * without `prices: 2` reads as paid at format 3's price (recipes.ts
+   * `paidCost`). A checkpoint's build nets get the new ids at zero.
+   */
+  3: (raw) => ({
+    ...raw,
+    format: 4,
+    ship: { ...(raw.ship as Raw), parts: { ...((raw.ship as Raw).parts as Raw), core: 0 } },
+    world: { ...(raw.world as Raw), sites: [] },
+    actions: (raw.actions as Raw[]).map((a) => {
+      const payload = a.payload as Raw;
+      const build = payload.build as Raw | undefined;
+      if (a.source !== 'checkpoint' || !build) return a;
+      return {
+        ...a,
+        payload: {
+          ...payload,
+          build: {
+            ...build,
+            partsNet: { ...(build.partsNet as Raw), core: 0 },
+            buildingNet: { ...(build.buildingNet as Raw), core: 0 },
+          },
+        },
+      };
+    }),
   }),
 };
 
@@ -132,7 +172,7 @@ export function migrate(raw: unknown): MigrateResult {
       const onlyExtraKeys = checked.error.issues.every((i) => i.code === 'unrecognized_keys');
       return { ok: false, reason: onlyExtraKeys ? 'newer-build' : 'invalid', issues: describeIssues(checked.error) };
     }
-    // Already current: SCHEMAS[CURRENT_FORMAT] is SaveV3Schema, so this IS step 4.
+    // Already current: SCHEMAS[CURRENT_FORMAT] is SaveV4Schema, so this IS step 4.
     if (format === CURRENT_FORMAT) return { ok: true, save: checked.data as Save, migratedFrom: format };
 
     // 3. Lifted from the raw values (each step copies; `raw` stays as it was).
@@ -144,7 +184,7 @@ export function migrate(raw: unknown): MigrateResult {
     }
 
     // 4. Parsed once as the current format.
-    const parsed = SaveV3Schema.safeParse(data);
+    const parsed = SaveV4Schema.safeParse(data);
     if (!parsed.success) return { ok: false, reason: 'invalid', issues: describeIssues(parsed.error) };
     return { ok: true, save: parsed.data, migratedFrom: format };
   } catch (e) {

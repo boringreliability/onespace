@@ -29,12 +29,16 @@
  *  - 2 (`SaveV2Schema`, sub-plan 6): format 1 plus the cargo action
  *    `jettison` (one resource, kg) and `ship.beamResource` (the resource the
  *    mining beam takes). Read only by `migrate`, before the lift.
- *  - 3 (`SaveV3Schema`, CURRENT, v5 sub-plan 1): format 2 plus
+ *  - 4 (`SaveV4Schema`, CURRENT, v5 sub-plan 2): format 3 plus the part and
+ *    recipe `core`, `world.sites`, the journal source `site` and the stamp
+ *    `prices: 2` on a build paid at a price that has changed since format 3.
+ *    `Save` and `ActionEntry` are format 4 — what the rest of the code means
+ *    by "a save".
+ *  - 3 (`SaveV3Schema`, v5 sub-plan 1; read only by `migrate`): format 2 plus
  *    `savedAt.playSeconds` and, in `ship`, `installed`, `inheritedDrive`,
  *    `parts`, `knownRecipes` and `builds`; the journal source `build`
  *    (BuildAction / BuildResult) and the checkpoint's optional `build` nets.
- *    `Save` and `ActionEntry` are format 3 — what the rest of the code means
- *    by "a save". The objects format 3 brought in are CLOSED (`closed`): an
+ *    The objects format 3 brought in are CLOSED (`closed`): an
  *    unknown key in them is `invalid`, not a newer build's field, and so is
  *    a ship that does not hang together (consistency.ts).
  *
@@ -46,11 +50,12 @@
 // locale (~260 kB minified); `* as z` lets the bundler drop them.
 import * as z from 'zod';
 
+import { SITE_ID, SITE_MARKS } from '@/gen/siteIds';
 import { PART_IDS, PRINT_IDS } from '@/ship/recipes';
 import { THING_IDS } from '@/ship/shipStats';
 import { shipConsistencyIssues } from './consistency';
 
-export const CURRENT_FORMAT = 3;
+export const CURRENT_FORMAT = 4;
 
 // --- primitives --------------------------------------------------------------
 
@@ -352,16 +357,28 @@ function closedUnion<U extends z.ZodType & { readonly options: readonly z.ZodObj
 export const PrintIdSchema = z.enum(PRINT_IDS);
 export const PartIdSchema = z.enum(PART_IDS);
 
+/** Format 3's ids, spelled out: the live lists grow, a released format does not (R4). */
+export const PART_IDS_V3 = ['frame', 'circuit', 'coil'] as const;
+export const PRINT_IDS_V3 = [...PART_IDS_V3, 'cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive'] as const;
+const THING_IDS_V3 = ['cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive'] as const;
+const PrintIdSchemaV3 = z.enum(PRINT_IDS_V3);
+
 /** An integer of either sign (a checkpoint's net count). */
 const signedCount = z.number().int();
 
+/** Format 3's `BuildAction`. Frozen (R4). */
+const BuildActionUnionV3 = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('build-start'), recipe: PrintIdSchemaV3 }),
+  z.strictObject({ kind: z.literal('build-finish'), recipe: PrintIdSchemaV3 }),
+  z.strictObject({ kind: z.literal('jettison-part'), part: z.enum(PART_IDS_V3), count: z.number().int().min(1) }),
+]);
+
 /** Mirrors `BuildAction` (src/ship/cargo.ts). `count` is a whole number ≥ 1 (cargo.ts refuses anything else). */
 const BuildActionUnion = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('build-start'), recipe: PrintIdSchema }),
+  z.strictObject({ kind: z.literal('build-start'), recipe: PrintIdSchema, prices: z.literal(2).optional() }),
   z.strictObject({ kind: z.literal('build-finish'), recipe: PrintIdSchema }),
   z.strictObject({ kind: z.literal('jettison-part'), part: PartIdSchema, count: z.number().int().min(1) }),
 ]);
-const BuildActionSchema = closedUnion(BuildActionUnion, 'kind');
 
 /** Mirrors `BuildResult` (src/ship/cargo.ts). */
 const BuildResultSchema = closed(
@@ -374,25 +391,66 @@ const BuildResultSchema = closed(
 );
 
 /**
- * A checkpoint's net effect on building (format 3, OPTIONAL: absent = all
- * zero, so a format 2 checkpoint is lifted unchanged). Signed counts per part,
- * thing and print id; raw kg paid into builds per resource (≥ 0).
+ * A checkpoint's net effect on building (OPTIONAL: absent = all zero, so a
+ * format 2 checkpoint is lifted unchanged). Signed counts per part, thing and
+ * print id; raw kg paid into builds per resource (≥ 0).
  */
-const CheckpointBuildSchema = closed(
+function checkpointBuild<P extends string, T extends string, R extends string>(parts: readonly P[], things: readonly T[], prints: readonly R[]) {
+  return closed(
+    z.strictObject({
+      partsNet: closedRecord(parts, signedCount),
+      installedNet: closedRecord(things, signedCount),
+      buildingNet: closedRecord(prints, signedCount),
+      spentKg: closedRecord(['ice', 'metal', 'silicate', 'rare'] as const, amount),
+    }),
+  );
+}
+
+/** Format 3's action entries (read only by `migrate`, before its lift). Frozen (R4). */
+const ActionEntrySchemaV3 = z.discriminatedUnion('source', [
+  ...sharedEntries(CargoActionSchema),
+  entry(
+    'checkpoint',
+    z.strictObject({ ...CHECKPOINT_FIELDS, build: checkpointBuild(PART_IDS_V3, THING_IDS_V3, PRINT_IDS_V3).optional() }),
+  ),
+  entry('build', closed(z.strictObject({ action: closedUnion(BuildActionUnionV3, 'kind'), result: BuildResultSchema }))),
+]);
+
+// --- format 4: sites and the CORE (v5 sub-plan 2) -----------------------------
+
+const siteIdSchema = z.string().regex(SITE_ID, 'expected wreck|outpost:<system>:<n>');
+const SiteMarkSchema = z.enum(SITE_MARKS);
+
+/** Mirrors `SiteRecord` (src/game/worldState.ts). */
+const SiteRecordSchema = closed(
   z.strictObject({
-    partsNet: closedRecord(PART_IDS, signedCount),
-    installedNet: closedRecord(THING_IDS, signedCount),
-    buildingNet: closedRecord(PRINT_IDS, signedCount),
-    spentKg: closedRecord(['ice', 'metal', 'silicate', 'rare'] as const, amount),
+    id: siteIdSchema,
+    marks: z
+      .array(SiteMarkSchema)
+      .min(1)
+      .readonly()
+      .refine((m) => new Set(m).size === m.length, { message: 'a site mark is there twice' }),
   }),
 );
 
-/** The current format's action entries (format 3): the save, the WAL and the journal. */
+/** Mirrors `SiteAction` (src/gen/siteIds.ts). */
+const SiteActionSchema = closed(
+  z.strictObject({
+    site: siteIdSchema,
+    mark: SiteMarkSchema,
+    partsIn: closedRecord(PART_IDS, count),
+    teaches: PrintIdSchema.nullable(),
+  }),
+);
+
+/** The current format's action entries (format 4): the save, the WAL and the journal. */
 export const ActionEntrySchema = z.discriminatedUnion('source', [
   ...sharedEntries(CargoActionSchema),
-  entry('checkpoint', z.strictObject({ ...CHECKPOINT_FIELDS, build: CheckpointBuildSchema.optional() })),
+  entry('checkpoint', z.strictObject({ ...CHECKPOINT_FIELDS, build: checkpointBuild(PART_IDS, THING_IDS, PRINT_IDS).optional() })),
   /** `build:action` (only `result.ok` is logged). */
-  entry('build', closed(z.strictObject({ action: BuildActionSchema, result: BuildResultSchema }))),
+  entry('build', closed(z.strictObject({ action: closedUnion(BuildActionUnion, 'kind'), result: BuildResultSchema }))),
+  /** `site:action`. */
+  entry('site', SiteActionSchema),
 ]);
 
 /** Every source an action entry of this build can have (the WAL's test for a newer build's entry). */
@@ -486,10 +544,14 @@ export const SaveV2Schema = z
   .refine(inOwnUniverse, otherUniverse());
 
 /** Mirrors `SavedBuild` (src/game/Printer.ts): one build in a printer, play seconds left. */
-const SavedBuildSchema = closed(z.strictObject({ recipe: PrintIdSchema, remainingS: amount }));
+const savedBuild = <R extends z.ZodType>(id: R) => closed(z.strictObject({ recipe: id, remainingS: amount }));
+
+/** The printable recipes a ship knows: print ids, each once. */
+const knownRecipes = <R extends z.ZodType>(id: R) =>
+  z.array(id).refine((ids) => new Set(ids).size === ids.length, { message: 'a recipe is known twice' });
 
 /**
- * Format 3, the current one (v5 sub-plan 1): format 2 plus the play clock
+ * Format 3 (v5 sub-plan 1). Frozen (R4), read only by `migrate`: format 2 plus the play clock
  * (`savedAt.playSeconds`) and the ship's fit, parts, known recipes and
  * builds; the `build` journal source and the checkpoint's optional `build`.
  * The ship must hang together (`shipConsistencyIssues`, consistency.ts): the
@@ -509,20 +571,61 @@ export const SaveV3Schema = z
       emergencyTimesUsed: count,
       beamResource: ResourceSchema,
       /** How many of each thing is installed (the five thing ids, all of them). */
-      installed: closedRecord(THING_IDS, count),
+      installed: closedRecord(THING_IDS_V3, count),
       /** The drive a v4 save inherits (the lift sets it); a new game has none. */
       inheritedDrive: z.boolean(),
       /** Whole parts in the hold (the three part ids, all of them). */
-      parts: closedRecord(PART_IDS, count),
+      parts: closedRecord(PART_IDS_V3, count),
       /** The printable recipes the ship knows: print ids, each once. */
-      knownRecipes: z
-        .array(PrintIdSchema)
-        .refine((ids) => new Set(ids).size === ids.length, { message: 'a recipe is known twice' }),
+      knownRecipes: knownRecipes(PrintIdSchemaV3),
       /** The builds in the printers, in slot order. */
-      builds: z.array(SavedBuildSchema),
+      builds: z.array(savedBuild(PrintIdSchemaV3)),
     }),
     log: LogSchema,
     world: WorldSchema,
+    actions: z.array(ActionEntrySchemaV3),
+  })
+  .refine(inOwnUniverse, otherUniverse())
+  .superRefine((s, ctx) => {
+    for (const message of shipConsistencyIssues(s.ship)) ctx.addIssue({ code: 'custom', message, path: ['ship'] });
+  });
+
+/** Format 4's world: the mined rocks and what has been done at the sites, each site once. */
+const WorldSchemaV4 = z.strictObject({
+  universeId,
+  entries: z.array(MinedEntrySchema),
+  sites: z
+    .array(SiteRecordSchema)
+    .refine((l) => new Set(l.map((x) => x.id)).size === l.length, { message: 'a site is there twice' }),
+});
+
+/** Format 4, the current one (v5 sub-plan 2): format 3 plus the CORE, the sites and what was done there. */
+export const SaveV4Schema = z
+  .strictObject({
+    format: z.literal(4),
+    saveId: z.uuid(),
+    universeId,
+    revision: z.number().int().min(1),
+    savedAt: z.strictObject({ ...clocks, playSeconds: amount }),
+    player: PlayerSchema,
+    ship: z.strictObject({
+      propellant: PropellantStateSchema,
+      cargo: perResource(amount),
+      emergencyTimesUsed: count,
+      beamResource: ResourceSchema,
+      /** How many of each thing is installed (the five thing ids, all of them). */
+      installed: closedRecord(THING_IDS, count),
+      /** The drive a v4 save inherits (the lift sets it); a new game has none. */
+      inheritedDrive: z.boolean(),
+      /** Whole parts in the hold (every part id, all of them). */
+      parts: closedRecord(PART_IDS, count),
+      /** The printable recipes the ship knows: print ids, each once. */
+      knownRecipes: knownRecipes(PrintIdSchema),
+      /** The builds in the printers, in slot order. */
+      builds: z.array(savedBuild(PrintIdSchema)),
+    }),
+    log: LogSchema,
+    world: WorldSchemaV4,
     actions: z.array(ActionEntrySchema),
   })
   .refine(inOwnUniverse, otherUniverse())
@@ -531,7 +634,10 @@ export const SaveV3Schema = z
   });
 
 /** A save in the current format: what the rest of the code means by "a save". */
-export type Save = z.infer<typeof SaveV3Schema>;
+export type Save = z.infer<typeof SaveV4Schema>;
+
+/** A format-3 save, as `SaveV3Schema` reads it. Only `migrate` (before its lift) and its tests deal in these. */
+export type SaveFormat3 = z.infer<typeof SaveV3Schema>;
 
 /** A format-2 save, as `SaveV2Schema` reads it. Only `migrate` (before its lift) and its tests deal in these. */
 export type SaveFormat2 = z.infer<typeof SaveV2Schema>;

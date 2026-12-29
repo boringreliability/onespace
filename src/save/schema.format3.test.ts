@@ -18,11 +18,11 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { PRINT_IDS } from '@/ship/recipes';
 import v2golden from './fixtures/v2-golden.json';
 import v2long from './fixtures/v2-long-checkpoint.json';
 import { migrate } from './migrate';
 import * as schemaModule from './schema';
+import { PRINT_IDS_V3 } from './schema';
 
 type Entry = { seq: number; source: string; payload: Record<string, unknown>; wallMs: number; orbitSeconds: number };
 interface Save3 {
@@ -53,7 +53,7 @@ function v3Schema(): Parser {
 
 const ZERO_THINGS = { 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 };
 const ZERO_PARTS = { frame: 0, circuit: 0, coil: 0 };
-const ZERO_PRINTS = Object.fromEntries(PRINT_IDS.map((id) => [id, 0]));
+const ZERO_PRINTS = Object.fromEntries(PRINT_IDS_V3.map((id) => [id, 0]));
 const ZERO_RES = { ice: 0, metal: 0, silicate: 0, rare: 0 };
 
 /** A format 2 fixture written as format 3 with the lift's defaults. */
@@ -66,7 +66,7 @@ function asV3(src: unknown): Save3 {
     installed: { ...ZERO_THINGS },
     inheritedDrive: true,
     parts: { ...ZERO_PARTS },
-    knownRecipes: [...PRINT_IDS],
+    knownRecipes: [...PRINT_IDS_V3],
     builds: [],
   };
   return s;
@@ -120,19 +120,24 @@ function expectInvalid(s: unknown): void {
   expect(v3Schema().safeParse(structuredClone(s)).success).toBe(false);
 }
 
-describe('save format 3 — the current format', () => {
-  it('Given the schema module, Then CURRENT_FORMAT is 3 and SaveV3Schema is exported beside SaveV1Schema and SaveV2Schema', () => {
-    expect(schemaModule.CURRENT_FORMAT).toBe(3);
+describe('save format 3 — frozen, read by migrate and lifted to format 4', () => {
+  it('Given the schema module, Then CURRENT_FORMAT is 4 and SaveV3Schema is exported beside SaveV1Schema and SaveV2Schema', () => {
+    expect(schemaModule.CURRENT_FORMAT).toBe(4);
     expect(v3Schema()).toBeDefined();
     expect(schemaModule.SaveV1Schema).toBeDefined();
     expect(schemaModule.SaveV2Schema).toBeDefined();
   });
 
-  it('Given a format 3 save with 1 FRAME, 1 CARGO BAY installed, a build running and a build entry, When migrated, Then it is accepted as it is (migratedFrom 3, nothing changed)', () => {
+  it('Given a format 3 save with 1 FRAME, 1 CARGO BAY installed, a build running and a build entry, When migrated, Then it is accepted (migratedFrom 3) and lifted: format 4, no CORE, no sites, nothing else changed', () => {
     const s = valid();
     expectAccepted(s);
     const r = migrate(structuredClone(s));
-    expect(r.ok && r.save).toEqual(s);
+    expect(r.ok && r.save).toEqual({
+      ...s,
+      format: 4,
+      ship: { ...s.ship, parts: { ...s.ship.parts, core: 0 } },
+      world: { ...(s.world as object), sites: [] },
+    });
   });
 
   it('Given the same save with a build-finish and a jettison-part entry and a 2-printer ship running two builds, Then it is accepted', () => {

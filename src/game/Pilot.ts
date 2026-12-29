@@ -92,9 +92,16 @@ export class Pilot implements GameModule {
    */
   private readonly landedSource: LandedFrameSource = {
     sunDir: new Vector3(1, 0, 0),
+    subjectDir: null,
     skyWeight: 0,
     groundRiseAt: (offset: Vector3): number => this.groundRiseAt(offset),
   };
+  /**
+   * [v5] Set by registry (Sites is made later): writes the world position of
+   * what the ship has landed beside; false when there is nothing.
+   */
+  landedSubject: ((out: Vector3) => boolean) | null = null;
+  private readonly subject = new Vector3();
   private readonly riseDir = new Vector3();
   private readonly riseQ = new Quaternion();
 
@@ -162,11 +169,14 @@ export class Pilot implements GameModule {
   /** Star direction and sky weight for the landed frame, from the parent world. */
   private refreshLandedSource(): void {
     const body = this.universe.shipParent;
-    const src = this.landedSource as { sunDir: Vector3; skyWeight: number };
+    const src = this.landedSource as { sunDir: Vector3; subjectDir: Vector3 | null; skyWeight: number };
     if (!body) return;
     // World axes (the star sits at the origin). Not body.view.sunDirection:
     // that is in the world's spinning frame, the camera is not.
     src.sunDir.copy(body.world).negate().normalize();
+    src.subjectDir = this.landedSubject?.(this.subject)
+      ? this.subject.sub(this.universe.flight.worldPosition).normalize()
+      : null;
     // How much of the frame the sky deserves. Pressure, not presence: a trace
     // atmosphere is a black sky with a rim, and gets the ground's share.
     const air = body.spec.atmosphere;

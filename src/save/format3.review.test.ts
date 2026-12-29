@@ -78,20 +78,21 @@ interface Ship3 {
   [k: string]: unknown;
 }
 
-/** The v2 golden save (rev 12, seq ≤ 15, raw cargo 4 000 kg) as format 3, with parts. */
+/** The v2 golden save (rev 12, seq ≤ 15, raw cargo 4 000 kg) as format 4, the current one, with parts. */
 function s3(parts: Record<string, number> = {}, revision = 12): Save {
-  const s = structuredClone(v2golden) as unknown as { format: number; revision: number; savedAt: Record<string, number>; ship: Ship3; actions: ActionEntry[] };
-  s.format = 3;
+  const s = structuredClone(v2golden) as unknown as { format: number; revision: number; savedAt: Record<string, number>; ship: Ship3; world: object; actions: ActionEntry[] };
+  s.format = 4;
   s.revision = revision;
   s.savedAt = { ...s.savedAt, playSeconds: 2_000 };
   s.ship = {
     ...s.ship,
     installed: { 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 },
     inheritedDrive: true,
-    parts: { frame: 0, circuit: 0, coil: 0, ...parts },
+    parts: { frame: 0, circuit: 0, coil: 0, core: 0, ...parts },
     knownRecipes: [...PRINT_IDS],
     builds: [],
   };
+  s.world = { ...s.world, sites: [] };
   return s as unknown as Save;
 }
 
@@ -108,7 +109,7 @@ function cargoEntry(seq: number, kind: 'jettison-all' | 'cannibalize-cargo', kgO
 }
 const thrust = (seq: number): ActionEntry => ({ seq, source: 'thrust', payload: { kg: 1 }, ...at }) as ActionEntry;
 
-function expectValidV3(s: Save): void {
+function expectValidV4(s: Save): void {
   const r = migrate(JSON.parse(JSON.stringify(s)));
   expect(r.ok, r.ok ? '' : `${r.reason}: ${r.issues.join('; ')}`).toBe(true);
 }
@@ -119,8 +120,8 @@ describe('mergeCritical — the hold emptied in the WAL empties the parts too (I
   it('Given a save with 2 FRAMEs and the beacon’s jettison-all in the WAL (no build entry), When merged, Then no raw cargo and no parts', () => {
     const out = mergeCritical(s3({ frame: 2 }), [cargoEntry(16, 'jettison-all', RAW_KG + 800, 0)]);
     expect(ship3(out).cargo).toEqual({ ice: 0, metal: 0, silicate: 0, rare: 0 });
-    expect(ship3(out).parts).toEqual({ frame: 0, circuit: 0, coil: 0 });
-    expectValidV3(out);
+    expect(ship3(out).parts).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0 });
+    expectValidV4(out);
   });
 
   it('Given a save with 2 FRAMEs and a COIL and a cargo cannibalization in the WAL (no build entry), When merged, Then no raw cargo and no parts, and the fuel is paid once', () => {
@@ -128,22 +129,22 @@ describe('mergeCritical — the hold emptied in the WAL empties the parts too (I
     const tankBefore = ship3(s).propellant.massKg;
     const out = mergeCritical(s, [cargoEntry(16, 'cannibalize-cargo', RAW_KG + 1_140, 600)]);
     expect(ship3(out).cargo).toEqual({ ice: 0, metal: 0, silicate: 0, rare: 0 });
-    expect(ship3(out).parts).toEqual({ frame: 0, circuit: 0, coil: 0 });
+    expect(ship3(out).parts).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0 });
     expect(ship3(out).propellant.massKg).toBe(tankBefore + 600);
-    expectValidV3(out);
+    expectValidV4(out);
   });
 
   it('Given a save with 2 FRAMEs and only a thrust entry in the WAL, When merged, Then the FRAMEs are still there (lock)', () => {
     const out = mergeCritical(s3({ frame: 2 }), [thrust(16)]);
-    expect(ship3(out).parts).toEqual({ frame: 2, circuit: 0, coil: 0 });
+    expect(ship3(out).parts).toEqual({ frame: 2, circuit: 0, coil: 0, core: 0 });
   });
 });
 
 // -----------------------------------------------------------------------------
 
-/** A snapshot written by a build that knows format 4, at revision 20. */
+/** A snapshot written by a build that knows format 5, at revision 20. */
 function plantNewerSnapshot(): string {
-  const future = { ...(s3({}, 20) as unknown as Record<string, unknown>), format: 4, hull: { paint: 'red' } };
+  const future = { ...(s3({}, 20) as unknown as Record<string, unknown>), format: 5, hull: { paint: 'red' } };
   storage.setItem(WAL_SNAPSHOT_KEY, JSON.stringify(future));
   storage.setItem(WAL_SNAPSHOT_REV_KEY, '20');
   return storage.getItem(WAL_SNAPSHOT_KEY)!;
@@ -165,7 +166,7 @@ function entriesInWal(): Array<{ e: { seq: number; source: string }; by: number 
 }
 
 describe('wal — this build’s own entries are cleared beside a newer build’s snapshot (M1)', () => {
-  it('Given a format 4 snapshot at revision 20 and this build’s entry at seq 16, When a save of revision 14 holding it is written (writeSnapshot refuses, markCovered, clear(14)), Then the entry is gone and the snapshot’s bytes are unchanged', () => {
+  it('Given a format 5 snapshot at revision 20 and this build’s entry at seq 16, When a save of revision 14 holding it is written (writeSnapshot refuses, markCovered, clear(14)), Then the entry is gone and the snapshot’s bytes are unchanged', () => {
     const bytes = plantNewerSnapshot();
     expect(wal.appendCritical(thrust(16), SAVE_ID)).toBe(true);
     const save = covering(14);
@@ -189,7 +190,7 @@ describe('wal — this build’s own entries are cleared beside a newer build’
     expect(left[0]!.by).toBeNull();
   });
 
-  it('Given a format 4 snapshot and this build’s entry at seq 16, When writeSnapshot refuses and nothing else is done, Then the entry is still there (nothing is cleared without a save holding it — lock)', () => {
+  it('Given a format 5 snapshot and this build’s entry at seq 16, When writeSnapshot refuses and nothing else is done, Then the entry is still there (nothing is cleared without a save holding it — lock)', () => {
     plantNewerSnapshot();
     wal.appendCritical(thrust(16), SAVE_ID);
     wal.clear(14);

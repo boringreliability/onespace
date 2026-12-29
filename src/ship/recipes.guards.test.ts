@@ -28,7 +28,7 @@ import * as cargoModule from './cargo';
 import { CARGO_CAPACITY_KG, Cargo, type Resource } from './cargo';
 import { ShipState } from './ShipState';
 
-type PartId = 'frame' | 'circuit' | 'coil';
+type PartId = 'frame' | 'circuit' | 'coil' | 'core';
 
 interface BuildResult {
   ok: boolean;
@@ -177,13 +177,13 @@ describe('Cargo.restore: parts that are not counts', () => {
   it('Given a hold with two frames and a coil, When restore(record) is called with no parts argument, Then the hold has no parts', () => {
     const c = loaded({ ice: 100 }, { frame: 2, coil: 1 });
     c.restore({ ice: 100 });
-    expect(c.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0 });
+    expect(c.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0 });
     expect(c.totalKg).toBe(100);
   });
 
   it('Given parts given as Infinity, a string and a boolean, When restore, Then each is 0', () => {
     const c = loaded({}, { frame: Number.POSITIVE_INFINITY, circuit: '2', coil: true });
-    expect(c.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0 });
+    expect(c.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0 });
     expect(c.totalKg).toBe(0);
   });
 });

@@ -14,7 +14,7 @@ import { bus } from '@/core/EventBus';
 import type { Resource } from '@/gen/belt';
 import { PRICE_REFERENCE_KG, type Propellant } from './propellant';
 import { firstMissing, isPartId, isPrintId } from './printRules';
-import { PART_IDS, partWeightKg, priceOf, recipe, type PartId, type PrintId } from './recipes';
+import { FORMER_COST, PART_IDS, partWeightKg, priceOf, recipe, type PartId, type PrintId } from './recipes';
 import { BASE_CARGO_CAPACITY_KG, wholeCount } from './shipStats';
 
 export type { Resource } from '@/gen/belt';
@@ -74,7 +74,7 @@ export class Cargo {
   constructor(capacityKg: number) {
     this.capKg = Number.isFinite(capacityKg) && capacityKg > 0 ? capacityKg : 0;
     contents.set(this, { ice: 0, metal: 0, silicate: 0, rare: 0 });
-    partsHeld.set(this, { frame: 0, circuit: 0, coil: 0 });
+    partsHeld.set(this, { frame: 0, circuit: 0, coil: 0, core: 0 });
   }
 
   /** The hold's size, kg. Set by the ship's fit (setCapacity). */
@@ -296,7 +296,8 @@ export function applyCargoAction(
  * lifted (plan 1, Task 5).
  */
 export type BuildAction =
-  | { kind: 'build-start'; recipe: PrintId }
+  /** `prices: 2`: paid at today's price, where the recipe had another before (recipes.ts FORMER_COST). */
+  | { kind: 'build-start'; recipe: PrintId; prices?: 2 }
   | { kind: 'build-finish'; recipe: PrintId }
   | { kind: 'jettison-part'; part: PartId; count: number };
 
@@ -360,6 +361,26 @@ function runBuild(cargo: Cargo, a: BuildAction): BuildResult {
 /** Applies one build action to the hold; announces `build:action` once (never `cargo:action`). */
 export function applyBuildAction(cargo: Cargo, a: BuildAction): BuildResult {
   const r = runBuild(cargo, a);
-  bus.emit('build:action', { action: a, result: r });
+  // Stamped here, once, so no caller can pay today's price and log the former one.
+  const action: BuildAction = r.ok && a.kind === 'build-start' && FORMER_COST[a.recipe] ? { ...a, prices: 2 } : a;
+  bus.emit('build:action', { action, result: r });
   return r;
+}
+
+/** What `parts` weigh, kg. */
+export function partsKg(parts: Partial<Record<PartId, number>>): number {
+  let kg = 0;
+  for (const p of PART_IDS) kg += (parts[p] ?? 0) * partWeightKg(p);
+  return kg;
+}
+
+/**
+ * v5 sub-plan 2: stow parts found at a site — all of them, or none and false
+ * when they do not fit. The site's own action announces it (game/Sites.ts).
+ */
+export function stowParts(cargo: Cargo, parts: Partial<Record<PartId, number>>): boolean {
+  if (cargo.freeKg < partsKg(parts)) return false;
+  const held = partsHeld.get(cargo)!;
+  for (const p of PART_IDS) held[p] += wholeCount(parts[p]);
+  return true;
 }

@@ -245,7 +245,7 @@ function aggregateMined(entries: readonly MinedEntry[]): MinedEntry[] {
   return out;
 }
 
-/** The parts in the hold: the three ids, whole counts (a whitelist). */
+/** The parts in the hold: the known ids, whole counts (a whitelist). */
 function partsOf(src: Readonly<Record<string, unknown>>): Record<PartId, number> {
   const out = {} as Record<PartId, number>;
   for (const p of PART_IDS) out[p] = Object.prototype.hasOwnProperty.call(src, p) ? wholeCount(src[p]) : 0;
@@ -309,7 +309,7 @@ export function buildSave(w: SaveWorld, prev: Save | null): Save {
       builds: fit.builds,
     },
     log: { time: log.time, entries: log.entries.map((e) => ({ ...e, body: [...e.body] })) },
-    world: { universeId, entries: aggregateMined(w.worldState.entries()) },
+    world: { universeId, entries: aggregateMined(w.worldState.entries()), sites: w.worldState.siteRecords().map((s) => ({ id: s.id, marks: [...s.marks] })) },
     actions,
   };
   // Last step: the save is built, so what it holds leaves the journal now.
@@ -367,7 +367,7 @@ export function applySave(w: SaveWorld, s: Save, opts: ApplyOptions = {}): boole
   w.printer?.restore(s.ship.builds);
   w.emergency.timesUsed = s.ship.emergencyTimesUsed;
   w.setBeamResource?.(s.ship.beamResource);
-  w.worldState.restore(s.world.entries);
+  w.worldState.restore(s.world.entries, s.world.sites);
   // R6: after the Universe restore, so its ARRIVED visit is overwritten.
   w.shipLog.importState(s.log);
   w.journal.restore(s.actions);

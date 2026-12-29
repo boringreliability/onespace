@@ -107,3 +107,36 @@ describe('ShipState.restoreKnown: a whitelist', () => {
     expect([...s.known]).toEqual(ALL_EIGHT);
   });
 });
+
+describe('ShipState.learn: a recipe found at a site (v5 sub-plan 2)', () => {
+  it('Given a new ship, Then CORE is not known; When it learns CORE, Then true, and known is the table order with CORE after COIL', () => {
+    const s = new ShipState();
+    expect(s.knows('core')).toBe(false);
+    expect(s.learn('core')).toBe(true);
+    expect(s.knows('core')).toBe(true);
+    expect([...s.known]).toEqual(['frame', 'circuit', 'coil', 'core', 'cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive']);
+  });
+
+  it('Given a ship that knows CORE, When it learns it again, Then false and known is unchanged', () => {
+    const s = new ShipState();
+    s.learn('core');
+    const before = [...s.known];
+    expect(s.learn('core')).toBe(false);
+    expect([...s.known]).toEqual(before);
+  });
+
+  it("Given ids that cannot be printed, When learned, Then false and nothing new is known", () => {
+    const s = new ShipState();
+    const before = [...s.known];
+    for (const id of ['refine', 'gold', '', '__proto__']) expect(s.learn(id as 'core'), id).toBe(false);
+    expect([...s.known]).toEqual(before);
+  });
+
+  it('Given a ship with an onChange, When it learns a recipe, Then onChange is not called (its numbers did not change)', () => {
+    let calls = 0;
+    const s = new ShipState(() => (calls += 1));
+    const before = calls;
+    expect(s.learn('core')).toBe(true);
+    expect(calls).toBe(before);
+  });
+});

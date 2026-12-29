@@ -110,8 +110,8 @@ export class ShipLog implements GameModule {
         // replaces its body (final review I3a). Everything else keeps its first.
         const entry: Omit<LogEntry, 'at' | 'visits'> = {
           key: `scan:${scan.targetId}`,
-          // [v4-mining] An asteroid assay is a note: neither a world nor a contact.
-          kind: scan.kind === 'vessel' ? 'contact' : scan.kind === 'asteroid' ? 'note' : 'world',
+          // [v4-mining] An asteroid assay (and [v5] a wreck or an outpost) is a note: neither a world nor a contact.
+          kind: scan.kind === 'vessel' ? 'contact' : scan.kind === 'asteroid' || scan.kind === 'site' ? 'note' : 'world',
           system: this.currentSystem,
           title: scan.name,
           body: scan.lines,

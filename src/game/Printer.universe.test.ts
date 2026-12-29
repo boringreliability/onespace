@@ -26,7 +26,7 @@ import type { ShipState } from '@/ship/ShipState';
 import { Universe } from './Universe';
 import { nodeCtx } from './testing/beltFixture';
 
-type PartId = 'frame' | 'circuit' | 'coil';
+type PartId = 'frame' | 'circuit' | 'coil' | 'core';
 type ThingId = 'cargo-bay' | 'tank-section' | 'beam-emitter' | 'printer' | 'jump-drive';
 type PrintId = PartId | ThingId;
 
@@ -101,7 +101,7 @@ function rig() {
 describe('Review Focus 4 — ×100 across a JUMP DRIVE build and a system change', () => {
   it('Given a JUMP DRIVE started in flight at simRate 100, When 200 frames of 1/30 s run (≈3.33 s of play each) with enterSystem after frame 90, Then it is done exactly once, in frame 180, where the play time reaches 600 s (OPEN POINT B: up to float dust)', () => {
     const r = rig();
-    r.u.cargo.restore({}, { frame: 6, coil: 4, circuit: 4 });
+    r.u.cargo.restore({}, { frame: 6, coil: 4, core: 1 });
     expect(r.printer.start('jump-drive')).toBeNull();
     r.u.simRate = 100 as typeof r.u.simRate;
     const t0 = r.u.playSeconds;
@@ -220,7 +220,7 @@ describe('Review Focus 4 in one run — ×100 across a build, a system change an
     };
 
     const a = rig();
-    a.u.cargo.restore({}, { frame: 6, coil: 4, circuit: 4 });
+    a.u.cargo.restore({}, { frame: 6, coil: 4, core: 1 });
     expect(a.printer.start('jump-drive')).toBeNull();
     a.u.simRate = 100 as typeof a.u.simRate;
     const t0 = a.u.playSeconds;

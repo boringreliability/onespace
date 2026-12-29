@@ -60,6 +60,8 @@ export interface InstrumentsFieldFrame {
 const INPUT_ACTIVE = 0.02;
 
 export interface InstrumentsOptions {
+  /** [v5] Sub-plan 2: the cruise readout is of what the drive flies to for a site. */
+  readonly sites?: { cruiseTarget(id: string | null): string | null } | null;
   readonly universe: Universe;
   readonly hud: Hud;
   /** v3: the drive's state for the cruise readout. Optional for tests/shots. */
@@ -124,6 +126,8 @@ export class Instruments implements GameModule {
   /** [v4-mining] Refilled in place every frame. */
   private readonly cargoReadout = createCargoReadout();
 
+  private readonly sites: NonNullable<InstrumentsOptions['sites']> | null;
+
   constructor(opts: InstrumentsOptions) {
     this.universe = opts.universe;
     this.hud = opts.hud;
@@ -131,6 +135,7 @@ export class Instruments implements GameModule {
     this.targeting = opts.targeting ?? null;
     this.fieldFrame = opts.fieldFrame ?? null;
     this.belt = opts.belt ?? null;
+    this.sites = opts.sites ?? null;
   }
 
   /**
@@ -274,7 +279,8 @@ export class Instruments implements GameModule {
     this.cruiseWas = phase;
     const u = this.universe;
     const flight = u.flight;
-    const id = this.targeting ? this.targeting.targetId : null;
+    const nav = this.targeting ? this.targeting.targetId : null;
+    const id = this.sites ? this.sites.cruiseTarget(nav) : nav;
     // The nearest world only stands in when nothing is locked: with a target
     // the line never counts down to a world the pilot did not choose.
     let toward = id === null ? u.nearest : null;
