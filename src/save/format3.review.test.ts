@@ -78,7 +78,7 @@ interface Ship3 {
   [k: string]: unknown;
 }
 
-/** The v2 golden save (rev 12, seq ≤ 15, raw cargo 4 000 kg) as format 4, the current one, with parts. */
+/** The v2 golden save (rev 12, seq ≤ 15, raw cargo 4 000 kg) as format 5, the current one, with parts. */
 function s3(parts: Record<string, number> = {}, revision = 12): Save {
   const s = structuredClone(v2golden) as unknown as { format: number; revision: number; savedAt: Record<string, number>; ship: Ship3; world: object; actions: ActionEntry[] };
   s.format = 4;
@@ -142,9 +142,9 @@ describe('mergeCritical — the hold emptied in the WAL empties the parts too (I
 
 // -----------------------------------------------------------------------------
 
-/** A snapshot written by a build that knows format 5, at revision 20. */
+/** A snapshot written by a build that knows format 6, at revision 20. */
 function plantNewerSnapshot(): string {
-  const future = { ...(s3({}, 20) as unknown as Record<string, unknown>), format: 5, hull: { paint: 'red' } };
+  const future = { ...(s3({}, 20) as unknown as Record<string, unknown>), format: 6, hull: { paint: 'red' } };
   storage.setItem(WAL_SNAPSHOT_KEY, JSON.stringify(future));
   storage.setItem(WAL_SNAPSHOT_REV_KEY, '20');
   return storage.getItem(WAL_SNAPSHOT_KEY)!;
@@ -166,7 +166,7 @@ function entriesInWal(): Array<{ e: { seq: number; source: string }; by: number 
 }
 
 describe('wal — this build’s own entries are cleared beside a newer build’s snapshot (M1)', () => {
-  it('Given a format 5 snapshot at revision 20 and this build’s entry at seq 16, When a save of revision 14 holding it is written (writeSnapshot refuses, markCovered, clear(14)), Then the entry is gone and the snapshot’s bytes are unchanged', () => {
+  it('Given a format 6 snapshot at revision 20 and this build’s entry at seq 16, When a save of revision 14 holding it is written (writeSnapshot refuses, markCovered, clear(14)), Then the entry is gone and the snapshot’s bytes are unchanged', () => {
     const bytes = plantNewerSnapshot();
     expect(wal.appendCritical(thrust(16), SAVE_ID)).toBe(true);
     const save = covering(14);
@@ -190,7 +190,7 @@ describe('wal — this build’s own entries are cleared beside a newer build’
     expect(left[0]!.by).toBeNull();
   });
 
-  it('Given a format 5 snapshot and this build’s entry at seq 16, When writeSnapshot refuses and nothing else is done, Then the entry is still there (nothing is cleared without a save holding it — lock)', () => {
+  it('Given a format 6 snapshot and this build’s entry at seq 16, When writeSnapshot refuses and nothing else is done, Then the entry is still there (nothing is cleared without a save holding it — lock)', () => {
     plantNewerSnapshot();
     wal.appendCritical(thrust(16), SAVE_ID);
     wal.clear(14);

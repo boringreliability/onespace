@@ -27,12 +27,14 @@
 
 import { Vector3 } from 'three';
 
+import type { Knowledge } from '@/game/Knowledge';
 import type { ShipLog } from '@/game/Log';
 import type { SavedBuild } from '@/game/Printer';
 import type { Universe } from '@/game/Universe';
 import type { WorldState } from '@/game/worldState';
 import { circularOrbitState, progradeAttitude, starRadiusKm } from '@/game/recovery';
 import type { Resource } from '@/gen/belt';
+import { knownFromLog } from '@/gen/knowledge';
 import { OPENING_TANK_KG } from '@/ship/propellant';
 import { PART_IDS, PRINT_IDS, type PartId, type PrintId } from '@/ship/recipes';
 import { wholeCount } from '@/ship/shipStats';
@@ -74,6 +76,12 @@ export interface SaveWorld {
    * (a showroom, older tests).
    */
   readonly printer?: { snapshot(): SavedBuild[]; restore(b: readonly SavedBuild[]): void };
+  /**
+   * [v5] What the drone has seen (format 5): saved as `player.known`, put back
+   * on every load. Absent: the previous save's, else what the log remembers
+   * (older tests).
+   */
+  readonly knowledge?: Pick<Knowledge, 'snapshot' | 'restore'>;
 }
 
 /** The beam's resource when nothing has chosen one (a new game; format 1's lift says the same). */
@@ -296,6 +304,7 @@ export function buildSave(w: SaveWorld, prev: Save | null): Save {
       system: { id: sys.id, seed: sys.seed, name: sys.name, positionLy: [sys.position[0], sys.position[1], sys.position[2]] },
       parentId,
       flight,
+      known: w.knowledge?.snapshot() ?? prev?.player.known ?? knownFromLog(log.entries, sys.id),
     },
     ship: {
       propellant: tank ? tank.snapshot() : { massKg: 0, capacityLossFrac: 0 },
@@ -368,6 +377,7 @@ export function applySave(w: SaveWorld, s: Save, opts: ApplyOptions = {}): boole
   w.emergency.timesUsed = s.ship.emergencyTimesUsed;
   w.setBeamResource?.(s.ship.beamResource);
   w.worldState.restore(s.world.entries, s.world.sites);
+  w.knowledge?.restore(p.known);
   // R6: after the Universe restore, so its ARRIVED visit is overwritten.
   w.shipLog.importState(s.log);
   w.journal.restore(s.actions);

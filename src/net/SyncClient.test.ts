@@ -95,6 +95,7 @@ import {
   SyncClient,
 } from './SyncClient';
 import type { StorageLike, SyncState } from './syncState';
+import { knownInFixture } from '@/save/testing/currentSave';
 
 const SYNC_KEY = 'onespace.sync.v1';
 
@@ -2688,7 +2689,7 @@ describe('Review fix I1 (plan 6 task 1) — a pending resolve across the format 
 
   const UNUSABLE: Array<[string, () => Record<string, unknown>, 'invalid' | 'newer-build']> = [
     ['garbage (saveId and revision, nothing else readable)', () => ({ saveId: GAME_X, revision: 9, junk: true }), 'invalid'],
-    ['a newer format (5)', () => ({ ...save({ revision: 9 }), format: 5 }), 'newer-build'],
+    ['a newer format (6)', () => ({ ...save({ revision: 9 }), format: 6 }), 'newer-build'],
   ];
 
   it.each(UNUSABLE)(
@@ -2794,7 +2795,7 @@ const MIGRATED_DEVICES: Array<[string, () => { device: SaveV1 | SaveFormat1; loc
       const local = migrated(raw);
       expectNotExactlyNormalisable(device.player.flight.orientation);
       expect(device.format, 'precondition: format 1').toBe(1);
-      expect(liftedTo4({ ...device, format: 2, ship: { ...device.ship, beamResource: 'ice' } }), 'precondition: the same game state as local').toEqual(local);
+      expect(liftedToCurrent({ ...device, format: 2, ship: { ...device.ship, beamResource: 'ice' } }), 'precondition: the same game state as local').toEqual(local);
       return { device, local };
     },
   ],
@@ -2929,13 +2930,14 @@ describe('Review fix M-2 (plan 6) — KEEP THIS across games: a result that is t
   );
 });
 
-// v5 sub-plan 2: what UPGRADES[2] and UPGRADES[3] make of a format 2 save — format 4
+// What UPGRADES[2] to UPGRADES[4] make of a format 2 save of the golden game — format 5
 // with the lifts' defaults, nothing else changed (no second parse).
-function liftedTo4<T extends object>(s: T): T {
-  const o = s as Record<string, unknown> & { savedAt: object; ship: object; world: object };
+function liftedToCurrent<T extends object>(s: T): T {
+  const o = s as Record<string, unknown> & { savedAt: object; player: object; ship: object; world: object };
   return {
     ...o,
-    format: 4,
+    format: 5,
+    player: { ...o.player, known: knownInFixture() },
     savedAt: { ...o.savedAt, playSeconds: 0 },
     ship: {
       ...o.ship,

@@ -13,6 +13,14 @@
 import { migrate } from '../migrate';
 import type { Save } from '../schema';
 
+const HOME = 'gx-1mwhji--377.-3.266.1';
+
+/**
+ * Format 5's `player.known` for the golden and the long fixtures, written by
+ * hand from their logbooks: what their lift must find there.
+ */
+export const knownInFixture = () => ({ systems: [HOME], scanned: [`${HOME}:p2`], landed: [`${HOME}:p2`] });
+
 export function asCurrent(raw: unknown): Save {
   const m = migrate(structuredClone(raw));
   if (!m.ok) throw new Error(`asCurrent: migrate refused the save (${m.reason}): ${m.issues.join('; ')}`);

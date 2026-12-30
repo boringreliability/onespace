@@ -20,18 +20,19 @@
  * `buildSpentKg`: zeros).
  *
  * Formats: the rule takes and returns current-format saves (`Save`) and checks
- * its result with `SaveV4Schema`. It never lifts a save — that is `migrate`'s
+ * its result with `SaveV5Schema`. It never lifts a save — that is `migrate`'s
  * job. Its only caller is the server's repo (`server/save/repo.ts`), which
  * lifts the head and the device save with `current()` (`migrate`) before it
  * resolves, so a row an older build stored as format 1 never reaches it raw.
  */
 
 import type { Resource } from '@/gen/belt';
+import { unionKnown } from '@/gen/knowledge';
 import { SITE_MARKS } from '@/gen/siteIds';
 import { PART_IDS, PRINT_IDS, partWeightKg } from '@/ship/recipes';
 
 import { replay, zeroState } from './replay';
-import { SaveV4Schema, type Save } from './schema';
+import { SaveV5Schema, type Save } from './schema';
 
 const RESOURCES: readonly Resource[] = ['ice', 'metal', 'silicate', 'rare'];
 
@@ -162,8 +163,11 @@ export function resolveSameGame(chosen: Save, unchosen: Save, base: ShipDigest):
     out.ship.knownRecipes = PRINT_IDS.filter((id) => id === 'core' || out.ship.knownRecipes.includes(id));
   }
 
+  // v5 sub-plan 3: what either branch has seen is seen.
+  out.player.known = unionKnown(chosen.player.known, unchosen.player.known);
+
   // Zod: a bad result throws a ZodError (the server answers it with 400 invalid-save).
-  return SaveV4Schema.parse(out);
+  return SaveV5Schema.parse(out);
 }
 
 export interface CardSummary {

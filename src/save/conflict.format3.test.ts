@@ -11,7 +11,7 @@
  *    — what the unchosen paid into a build is not a loss the chosen must
  *    carry (the build is the unchosen's, and it is not kept). The chosen's
  *    `parts`, `installed`, `builds` and `knownRecipes` are untouched; the rest
- *    as today; the result is checked with SaveV4Schema.
+ *    as today; the result is checked with SaveV5Schema.
  *  - `readDigest(raw)`: a digest as stored in `save_revisions` (a row from
  *    before format 3 has no `buildSpentKg`) — a missing field reads as zeros.
  *  - `cardSummary.cargoKg` counts the parts (FRAME 400, CIRCUIT 320, COIL 340).
@@ -27,6 +27,7 @@ import * as conflictModule from './conflict';
 import { cardSummary, resolveSameGame, shipDigest, type ShipDigest } from './conflict';
 import v2golden from './fixtures/v2-golden.json';
 import type { ActionEntry, Save } from './schema';
+import { knownInFixture } from './testing/currentSave';
 
 type Res = 'ice' | 'metal' | 'silicate' | 'rare';
 const ZERO_RES = { ice: 0, metal: 0, silicate: 0, rare: 0 };
@@ -45,10 +46,11 @@ type Digest3 = ShipDigest & { buildSpentKg?: Record<Res, number> };
 const ship3 = (s: Save): Ship3 => s.ship as unknown as Ship3;
 const at = { wallMs: 1762894760000, orbitSeconds: 8995 };
 
-/** The shared base: the v2 golden save as format 4 (the current one), metal 2 000, empty otherwise; its own log only. */
+/** The shared base: the v2 golden save as format 5 (the current one), metal 2 000, empty otherwise; its own log only. */
 function base(): Save {
   const s = structuredClone(v2golden) as unknown as Record<string, unknown> & { savedAt: object; ship: Record<string, unknown>; world: object };
-  s.format = 4;
+  s.format = 5;
+  s.player = { ...(s.player as object), known: knownInFixture() };
   s.revision = 5;
   s.savedAt = { ...s.savedAt, playSeconds: 2_000 };
   s.ship = {
@@ -218,10 +220,10 @@ describe('resolveSameGame — the unchosen device built (Review Focus 6)', () =>
     expect(ship3(out).cargo.metal).toBe(2_000);
   });
 
-  it('Given any resolved result with builds on both sides, Then it is a valid format 4 save (SaveV4Schema)', async () => {
+  it('Given any resolved result with builds on both sides, Then it is a valid format 5 save (SaveV5Schema)', async () => {
     const schema = (await import('./schema')) as unknown as Record<string, { safeParse(x: unknown): { success: boolean } } | undefined>;
-    const v4 = schema.SaveV4Schema;
-    if (!v4) throw new Error('src/save/schema.ts does not export SaveV4Schema yet');
+    const v4 = schema.SaveV5Schema;
+    if (!v4) throw new Error('src/save/schema.ts does not export SaveV5Schema yet');
     const chosen = branch(6, (s, sh) => {
       sh.cargo.metal -= 400;
       sh.builds = [{ recipe: 'frame', remainingS: 20 }];

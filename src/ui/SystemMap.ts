@@ -34,6 +34,7 @@ import { AU, SOLAR_RADIUS, type PlanetSpec, type StarSystemSpec } from '@/gen/ty
 import { FIELD_ARRIVAL_GAP_KM, cruiseEtaSeconds, cruiseTravelSeconds } from '@/ship/CruiseDrive';
 import type { Universe } from '@/game/Universe';
 import type { Sites } from '@/game/Sites';
+import { UNSCANNED, type KnowledgeSource } from '@/game/Knowledge';
 import { Vector2 } from 'three';
 import { bodyTargetId } from '@/game/targets';
 import { FIELD_RADIUS_KM, beltFor, fieldOrbits, nearestFieldIndex, type BeltSpec } from '@/gen/belt';
@@ -61,6 +62,9 @@ const TYPE_COLOUR: Record<PlanetSpec['type'], string> = {
   'gas-giant': '#c9a074',
   'ice-giant': '#7fb0c4',
 };
+
+/** [v5] An unscanned world: the chart's own dark, so only its ring shows. */
+const UNSCANNED_FILL = '#0c1116';
 
 /** A body as the chart needs it: enough to draw and enough to quote. */
 interface Node {
@@ -132,6 +136,8 @@ export interface SystemMapOptions {
   /** [v5] Sub-plan 2: the wrecks and outposts the player knows of, and the worlds a wreck points to. */
   readonly sites?: Pick<Sites, 'targets' | 'suspects' | 'siteWorld' | 'siteName' | 'siteKind' | 'cruiseTarget'> | null;
   readonly mount?: HTMLElement;
+  /** [v5] Sub-plan 3: what is known of each world. Absent: everything. */
+  readonly knowledge?: KnowledgeSource;
 }
 
 /** M stows the galactic chart, but in its search field it is a letter (`Skruzvir Margin`). */
@@ -176,6 +182,8 @@ export class SystemMap implements GameModule {
   private marks: SiteMarkNode[] = [];
   private marksFor = '';
   private markSelected: string | null = null;
+  /** [v5] The knowledge the worlds are coloured from. */
+  private colouredAt = -1;
   private readonly disposers: Array<() => void> = [];
   private onKey: ((e: KeyboardEvent) => void) | null = null;
 
@@ -387,8 +395,6 @@ export class SystemMap implements GameModule {
 
     const c = document.createElementNS(SVG_NS, 'circle');
     c.setAttribute('class', 'os-sm2-body');
-    c.setAttribute('r', spec.moons.length > 0 ? '7' : '6');
-    c.setAttribute('fill', TYPE_COLOUR[spec.type] ?? '#9aa7ad');
     c.addEventListener('click', () => this.select(node));
     this.gBodies!.appendChild(c);
     node.el = c;
@@ -399,8 +405,22 @@ export class SystemMap implements GameModule {
     t.addEventListener('click', () => this.select(node));
     this.gBodies!.appendChild(t);
     node.label = t;
+    this.colour(node);
 
     return node;
+  }
+
+  /** [v5] Sub-plan 3: is `spec` known? Without a Knowledge (a showroom) every world is. */
+  private known(spec: PlanetSpec): boolean {
+    return this.opts.knowledge?.knowsBody(spec.id) ?? true;
+  }
+
+  /** A known world's hue and size; an unscanned one is an empty ring, the same for all. */
+  private colour(n: Node): void {
+    const known = this.known(n.spec);
+    n.el?.setAttribute('r', known && n.spec.moons.length > 0 ? '7' : '6');
+    n.el?.setAttribute('fill', known ? (TYPE_COLOUR[n.spec.type] ?? '#9aa7ad') : UNSCANNED_FILL);
+    n.el?.setAttribute('data-known', known ? '1' : '0');
   }
 
   // ------------------------------------------------------------ per frame
@@ -409,6 +429,12 @@ export class SystemMap implements GameModule {
   private refresh(): void {
     const shipWorld = this.universe.flight.worldPosition;
     const orbitT = this.universe.orbitSeconds;
+
+    const at = this.opts.knowledge?.version ?? 0;
+    if (at !== this.colouredAt) {
+      this.colouredAt = at;
+      for (const n of this.nodes) this.colour(n);
+    }
 
     for (const n of this.nodes) {
       const v = orbitalPosition(n.spec.orbit, orbitT);
@@ -534,7 +560,7 @@ export class SystemMap implements GameModule {
       ? cruiseEtaSeconds(body.world.distanceTo(ship), body.spec.radius)
       : cruiseTravelSeconds(Math.max(km - FIELD_RADIUS_KM, 1), FIELD_ARRIVAL_GAP_KM);
     set('eta', chartEtaText(s, this.blocked(body ? body.world : this.markAt, body?.spec ?? null)));
-    set('gravity', body ? `${body.spec.gravity.toFixed(1)} m/s²` : '—');
+    set('gravity', !body ? '—' : this.known(body.spec) ? `${body.spec.gravity.toFixed(1)} m/s²` : '?');
     return true;
   }
 
@@ -599,13 +625,14 @@ export class SystemMap implements GameModule {
     }
     set('name', n.spec.name);
     const moons = n.spec.moons.length;
-    set('type', `${n.spec.type}${moons ? ` · ${moons} moon${moons === 1 ? '' : 's'}` : ''}`);
+    const known = this.known(n.spec);
+    set('type', known ? `${n.spec.type}${moons ? ` · ${moons} moon${moons === 1 ? '' : 's'}` : ''}` : `${UNSCANNED} · ? moons`);
     set('range', formatRange(n.distanceKm));
     // The crossing time the cruise drive would actually deliver: it closes on
     // the body, so the gap it flies is surface-to-ship, and the arrival is at
     // the drive's own drop threshold rather than at zero.
     set('eta', chartEtaText(cruiseEtaSeconds(n.distanceKm, n.spec.radius), this.blocked(orbitalPosition(n.spec.orbit, this.universe.orbitSeconds), n.spec)));
-    set('gravity', `${n.spec.gravity.toFixed(1)} m/s²`);
+    set('gravity', known ? `${n.spec.gravity.toFixed(1)} m/s²` : '?');
   }
 
   // ------------------------------------------------------------ DOM
@@ -759,6 +786,7 @@ const SYSMAP_CSS = /* css */ `
 .os-sm2-star { filter: drop-shadow(0 0 14px rgba(255,200,120,0.75)); }
 
 .os-sm2-body { cursor: pointer; stroke: rgba(0,0,0,0.85); stroke-width: 1.5; }
+.os-sm2-body[data-known="0"] { stroke: #7d8b95; stroke-width: 1.5; }
 .os-sm2-body:hover { stroke: var(--amber); stroke-width: 2; }
 .os-sm2-body[data-on="1"] { stroke: var(--amber); stroke-width: 2.5; }
 

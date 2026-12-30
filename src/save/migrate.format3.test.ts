@@ -23,7 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { migrate } from './migrate';
 import { PRINT_IDS_V3, SaveV1Schema, SaveV2Schema } from './schema';
-import { asCurrent } from './testing/currentSave';
+import { asCurrent, knownInFixture } from './testing/currentSave';
 
 type Loose = Record<string, unknown> & {
   format: number;
@@ -119,7 +119,7 @@ describe('the format 2 fixtures (lock: valid format 2 saves today, the precondit
   });
 });
 
-describe('migrate — formats 1 and 2 are lifted to format 4 (Review Focus 1)', () => {
+describe('migrate — formats 1 and 2 are lifted to format 5 (Review Focus 1)', () => {
   it('Given the fixtures, Then there is at least one format 1 and one format 2 save to lift (precondition)', () => {
     const formats = oldFixtures().map((f) => f.raw.format);
     expect(formats).toContain(1);
@@ -128,13 +128,13 @@ describe('migrate — formats 1 and 2 are lifted to format 4 (Review Focus 1)', 
 
   for (const f of oldFixtures()) {
     describe(f.name, () => {
-      it(`Given ${f.name} (format ${f.raw.format}), When migrated, Then it is format 4, migratedFrom ${f.raw.format}, with the defaults: playSeconds 0, nothing installed, an inherited drive, no parts, the eight recipes in table order (never CORE), no builds, no sites`, () => {
+      it(`Given ${f.name} (format ${f.raw.format}), When migrated, Then it is format 5, migratedFrom ${f.raw.format}, with the defaults: playSeconds 0, nothing installed, an inherited drive, no parts, the eight recipes in table order (never CORE), no builds, no sites`, () => {
         const r = migrate(structuredClone(f.raw));
         expect(r.ok, r.ok ? '' : r.issues.join('; ')).toBe(true);
         if (!r.ok) return;
         expect(r.migratedFrom).toBe(f.raw.format);
         const out = r.save as unknown as Loose;
-        expect(out.format).toBe(4);
+        expect(out.format).toBe(5);
         expect(out.savedAt.playSeconds).toBe(0);
         expect(out.ship.installed).toEqual({ 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 });
         expect(out.ship.inheritedDrive).toBe(true);
@@ -145,12 +145,15 @@ describe('migrate — formats 1 and 2 are lifted to format 4 (Review Focus 1)', 
         expect((out.world as { sites: unknown }).sites).toEqual([]);
       });
 
-      it(`Given ${f.name}, When lifted to format 4, Then nothing else changed: hold, tank, capacity loss, emergency count, beam, player, world, log and actions are as its own format read them`, () => {
+      it(`Given ${f.name}, When lifted to format 5, Then nothing else changed: hold, tank, capacity loss, emergency count, beam, player, world, log and actions are as its own format read them`, () => {
         const before = ownParse(f.raw);
         const out = structuredClone(lifted(f.raw));
         // Format 4's one new world field, checked above; the rest of the world is as it was.
         delete (out.world as Record<string, unknown>).sites;
-        expect(out.format, 'the save was lifted to format 4').toBe(4);
+        // Format 5's one new field: what the logbook remembers.
+        expect((out.player as Record<string, unknown>).known).toEqual(knownInFixture());
+        delete (out.player as Record<string, unknown>).known;
+        expect(out.format, 'the save was lifted to format 5').toBe(5);
         expect(out.ship.cargo).toEqual(before.ship.cargo);
         expect(out.ship.propellant).toEqual(before.ship.propellant);
         expect(out.ship.emergencyTimesUsed).toBe(before.ship.emergencyTimesUsed);
@@ -172,7 +175,7 @@ describe('migrate — formats 1 and 2 are lifted to format 4 (Review Focus 1)', 
         let r: ReturnType<typeof migrate> | undefined;
         expect(() => (r = migrate(frozen))).not.toThrow();
         expect(r!.ok, r!.ok ? '' : r!.issues.join('; ')).toBe(true);
-        expect(r!.ok && (r!.save as unknown as Loose).format, 'the save was lifted to format 4').toBe(4);
+        expect(r!.ok && (r!.save as unknown as Loose).format, 'the save was lifted to format 5').toBe(5);
         expect(frozen).toEqual(pristine);
         expect('playSeconds' in frozen.savedAt).toBe(false);
         for (const k of NEW_SHIP_KEYS) expect(k in frozen.ship, k).toBe(false);
@@ -193,17 +196,17 @@ describe('migrate — formats 1 and 2 are lifted to format 4 (Review Focus 1)', 
         expect(a.ok, a.ok ? '' : a.issues.join('; ')).toBe(true);
         expect(b.ok).toBe(true);
         if (!a.ok || !b.ok) return;
-        expect((a.save as unknown as Loose).format, 'the save was lifted to format 4').toBe(4);
+        expect((a.save as unknown as Loose).format, 'the save was lifted to format 5').toBe(5);
         expect(JSON.stringify(b.save)).toBe(JSON.stringify(a.save));
       });
 
-      it(`Given ${f.name} lifted to format 4, When the result goes through JSON and migrate again, Then it is a fixed point (same save, migratedFrom 4)`, () => {
+      it(`Given ${f.name} lifted to format 5, When the result goes through JSON and migrate again, Then it is a fixed point (same save, migratedFrom 5)`, () => {
         const once = lifted(f.raw);
-        expect(once.format, 'the save was lifted to format 4').toBe(4);
+        expect(once.format, 'the save was lifted to format 5').toBe(5);
         const r2 = migrate(JSON.parse(JSON.stringify(once)));
         expect(r2.ok, r2.ok ? '' : r2.issues.join('; ')).toBe(true);
         if (!r2.ok) return;
-        expect(r2.migratedFrom).toBe(4);
+        expect(r2.migratedFrom).toBe(5);
         expect(r2.save).toEqual(once);
         expect(JSON.stringify(r2.save)).toBe(JSON.stringify(once));
       });
@@ -213,13 +216,13 @@ describe('migrate — formats 1 and 2 are lifted to format 4 (Review Focus 1)', 
   it('Given the long format 2 fixture, When lifted, Then its checkpoint is carried over unchanged (no `build` field added) and still leads the log', () => {
     const raw = fixture('v2-long-checkpoint.json');
     const out = lifted(raw);
-    expect(out.format, 'the save was lifted to format 4').toBe(4);
+    expect(out.format, 'the save was lifted to format 5').toBe(5);
     expect(out.actions[0]).toEqual(SaveV2Schema.parse(structuredClone(raw)).actions[0]);
     expect(out.actions[0]!.source).toBe('checkpoint');
     expect('build' in out.actions[0]!.payload).toBe(false);
   });
 
-  it('Given asCurrent of the v1 golden save, Then it is a format 4 save (the helper follows CURRENT_FORMAT)', () => {
-    expect((asCurrent(fixture('v1-golden.json')) as unknown as Loose).format).toBe(4);
+  it('Given asCurrent of the v1 golden save, Then it is a format 5 save (the helper follows CURRENT_FORMAT)', () => {
+    expect((asCurrent(fixture('v1-golden.json')) as unknown as Loose).format).toBe(5);
   });
 });

@@ -242,7 +242,7 @@ describe('loadForBoot — which save wins', () => {
 
   it('Given the loaded save, Then it is a valid SaveV2 (it came through migrate)', async () => {
     const r = await loadForBoot(await storeWith(save(7)), wal);
-    expect(SaveV4Schema.safeParse(r.save).success).toBe(true);
+    expect(SaveV5Schema.safeParse(r.save).success).toBe(true);
   });
 });
 
@@ -322,7 +322,7 @@ describe('loadForBoot — WAL critical entries, dedup by seq (carried obligation
     expect(notes[0]).toMatchObject({ key: 'beacon:1', kind: 'note', system: G.player.system.name, visits: 1 });
     expect(notes[0]!.body.join(' ')).toContain(`${Math.round(GOLD_CARGO_KG)} kg`);
     expect(s.world).toEqual(G.world);
-    expect(SaveV4Schema.safeParse(s).success).toBe(true);
+    expect(SaveV5Schema.safeParse(s).success).toBe(true);
   });
 
   it('Given that merged beacon, Then the books balance: replaying the appended entries over the saved ship gives the merged ship', async () => {
@@ -924,10 +924,10 @@ function newerText(): string {
 }
 
 type Parser = { safeParse(x: unknown): { success: boolean } };
-/** Valid in the current format (format 4). */
+/** Valid in the current format (format 5). */
 function v4Valid(s: unknown): boolean {
-  const p = (schemaModule as unknown as Record<string, unknown>).SaveV4Schema as Parser | undefined;
-  expect(typeof p?.safeParse, 'schema.ts exports SaveV4Schema').toBe('function');
+  const p = (schemaModule as unknown as Record<string, unknown>).SaveV5Schema as Parser | undefined;
+  expect(typeof p?.safeParse, 'schema.ts exports SaveV5Schema').toBe('function');
   return p!.safeParse(s).success;
 }
 
@@ -947,9 +947,9 @@ describe('loadForBoot — a save from a newer version (plan 6 task 1)', () => {
     expect(newerText()).toBe(NEWER);
   });
 
-  it('Given a format 5 save and nothing else, Then the notice is SAVE_NEWER_TEXT, keepCorrupt got the raw save unchanged, and it is a new game', async () => {
+  it('Given a format 6 save and nothing else, Then the notice is SAVE_NEWER_TEXT, keepCorrupt got the raw save unchanged, and it is a new game', async () => {
     const text = newerText();
-    const future = { ...save(12), format: 5 };
+    const future = { ...save(12), format: 6 };
     const pristine = structuredClone(future);
     const store = await storeWith(future);
     const r = await loadForBoot(store, wal);
@@ -959,9 +959,9 @@ describe('loadForBoot — a save from a newer version (plan 6 task 1)', () => {
     expect(future).toEqual(pristine);
   });
 
-  it('Given a format 5 save as current and a valid previous (revision 6), Then previous is continued, the newer one is kept, and the notice is SAVE_NEWER_TEXT', async () => {
+  it('Given a format 6 save as current and a valid previous (revision 6), Then previous is continued, the newer one is kept, and the notice is SAVE_NEWER_TEXT', async () => {
     const text = newerText();
-    const future = { ...save(9), format: 5 };
+    const future = { ...save(9), format: 6 };
     const store = await storeWith(save(6), future);
     const r = await loadForBoot(store, wal);
     expect(r.save?.revision).toBe(6);
@@ -969,9 +969,9 @@ describe('loadForBoot — a save from a newer version (plan 6 task 1)', () => {
     expect(store.corrupt.map((c) => c.raw)).toEqual([future]);
   });
 
-  it('Given a reader tab and a format 5 save, Then the notice is SAVE_NEWER_TEXT but nothing is copied (readers never write)', async () => {
+  it('Given a reader tab and a format 6 save, Then the notice is SAVE_NEWER_TEXT but nothing is copied (readers never write)', async () => {
     const text = newerText();
-    const store = await storeWith({ ...save(12), format: 5 });
+    const store = await storeWith({ ...save(12), format: 6 });
     const r = await loadForBoot(store, wal, { writer: false });
     expect(r.notice).toBe(text);
     expect(store.corrupt).toHaveLength(0);
@@ -988,14 +988,14 @@ describe('loadForBoot — a save from a newer version (plan 6 task 1)', () => {
   });
 });
 
-describe('loadForBoot — a stored format 1 save is continued as format 4 (plan 6 task 1)', () => {
-  it('Given the raw golden format 1 save in IndexedDB, When the game boots, Then it continues as format 4 with beamResource "ice" and the same ship and world', async () => {
+describe('loadForBoot — a stored format 1 save is continued as format 5 (plan 6 task 1)', () => {
+  it('Given the raw golden format 1 save in IndexedDB, When the game boots, Then it continues as format 5 with beamResource "ice" and the same ship and world', async () => {
     const raw = structuredClone(golden);
     expect(raw.format).toBe(1);
     const r = await loadForBoot(await storeWith(raw), wal);
     const s = r.save as unknown as { format: number; ship: SaveV1['ship'] & { beamResource?: string }; world: SaveV1['world'] };
     expect(r.notice).toBeNull();
-    expect(s.format).toBe(4);
+    expect(s.format).toBe(5);
     expect(s.ship.beamResource).toBe('ice');
     expect(s.ship.cargo).toEqual(golden.ship.cargo);
     expect(s.ship.propellant).toEqual(golden.ship.propellant);
@@ -1005,7 +1005,7 @@ describe('loadForBoot — a stored format 1 save is continued as format 4 (plan 
 });
 
 describe('loadForBoot — a WAL jettison and the beacon note (plan 6 task 1)', () => {
-  it('Given a jettison of 250 kg ice paid after the last save (tab closed at once), When the game boots, Then the hold is 250 kg lighter in ice, once, and the merged save is a valid format 4 save', async () => {
+  it('Given a jettison of 250 kg ice paid after the last save (tab closed at once), When the game boots, Then the hold is 250 kg lighter in ice, once, and the merged save is a valid format 5 save', async () => {
     append([jettisonEntry(13, 'ice', 250, 250)]);
     const r = await loadForBoot(await storeWith(save(7)), wal);
     const s = r.save!;
@@ -1061,12 +1061,12 @@ describe('loadForBoot — a WAL jettison and the beacon note (plan 6 task 1)', (
 // v5 sub-plan 1, Task 5 (phase A): the current schema, read at run time until
 // schema.ts exports it, so `tsc` stays clean before phase B. Used only inside
 // tests, after this module has run.
-const SaveV4Schema = {
+const SaveV5Schema = {
   safeParse: (x: unknown): { success: boolean } => v4Schema().safeParse(x),
   parse: (x: unknown): unknown => v4Schema().parse(x),
 };
 function v4Schema(): { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown } {
-  const s = (schemaModule as unknown as Record<string, unknown>).SaveV4Schema;
-  if (!s) throw new Error('src/save/schema.ts does not export SaveV4Schema yet');
+  const s = (schemaModule as unknown as Record<string, unknown>).SaveV5Schema;
+  if (!s) throw new Error('src/save/schema.ts does not export SaveV5Schema yet');
   return s as { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown };
 }

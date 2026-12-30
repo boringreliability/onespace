@@ -21,13 +21,23 @@ import type { Vec3 } from '@/gen/types';
 
 import { GalaxyView, registerGalaxyViewShots } from '@/render/GalaxyView';
 import { MutableViewState } from '@/render/ViewState';
-import { StarMap, registerStarMapShots, systemDetailsOf, type GalaxyViewAdapter } from '@/ui/StarMap';
+import { StarMap, registerStarMapShots, systemDetailsOf, type GalaxyViewAdapter, type SystemDetails } from '@/ui/StarMap';
 import type { Warp } from '@/ship/Warp';
 import type { Universe } from '@/game/Universe';
 import { activeShotName, shotOwnsScene } from '@/game/Shots';
 import { isOriginJump, paidJump } from '@/game/jumpPayment'; // [v4-fuel]
 import { JUMP_NO_SELECTION_HINT } from '@/game/jumpKey';
-import { jumpDistanceLy, jumpGate, nearestSystemIds, type JumpGate } from '@/game/jumpGate'; // [v5]
+import {
+  NO_RETURN_FUEL_AGAIN_TEXT,
+  NO_RETURN_FUEL_TEXT,
+  jumpDistanceLy,
+  jumpGate,
+  nearestSystemIds,
+  noReturnFuel,
+  type JumpGate,
+} from '@/game/jumpGate'; // [v5]
+import { surveyNote, type KnowledgeSource } from '@/game/Knowledge';
+import { jumpPropellantKg } from '@/ship/travelCost';
 
 /**
  * Radius of the neighbourhood the chart samples, in light years, and the range
@@ -44,9 +54,14 @@ const OPEN_RANGE_LY = CHART_RADIUS_LY * 1.7;
 /** Seconds for the open/close transition. Matches the StarMap's own animation. */
 const TRANSITION = 0.5;
 
+/** [v5] How long an answer to NO RETURN FUEL is waited for: `J` much later is asked anew. */
+export const ASKED_FOR_MS = 15_000;
+
 export interface MapModeOptions {
   readonly universe: Universe;
   readonly warp: Warp;
+  /** [v5] Sub-plan 3: what the drone has seen. Absent: the chart tells everything, and never warns. */
+  readonly knowledge?: KnowledgeSource;
 }
 
 export class MapMode implements GameModule {
@@ -84,11 +99,17 @@ export class MapMode implements GameModule {
 
   private readonly universe: Universe;
   private readonly warp: Warp;
+  private readonly knowledge: KnowledgeSource | null;
+  /** [v5] K6: the system the pilot has been told has no way back; the next jump there goes. */
+  private asked: { readonly id: string; readonly atMs: number } | null = null;
+  /** Whether a visited system has a belt, per system asked about. */
+  private readonly beltMemo = new Map<string, boolean>();
   private disposers: Array<() => void> = [];
 
   constructor(opts: MapModeOptions) {
     this.universe = opts.universe;
     this.warp = opts.warp;
+    this.knowledge = opts.knowledge ?? null;
 
     const q = config.quality;
     this.view = new GalaxyView(
@@ -144,17 +165,7 @@ export class MapMode implements GameModule {
     this.ui.setPropellantSource(() => this.universe.flight.propellant); // [v4-fuel]
     // [v5] The one gate: the chart asks it for its cells and its Enter.
     this.ui.setJumpGate((sel) => this.gate(sel));
-    this.ui.setDetailsProvider((id) => {
-      const stub = this.charted.find((c) => c.id === id);
-      if (!stub) return null;
-      const sys = generateSystem(this.universe.galaxy, stub);
-      return {
-        ...systemDetailsOf(sys), // [v4-mining] spectral class, planet count, BELT
-        id: sys.id,
-        name: sys.name,
-        blurb: sys.blurb,
-      };
-    });
+    this.ui.setDetailsProvider((id) => this.detailsOf(id));
     registerGalaxyViewShots(() => this.view);
     registerStarMapShots(this.ui);
 
@@ -164,7 +175,10 @@ export class MapMode implements GameModule {
       // entirely — it just no longer owns the key.
       bus.on('ui:toggle-galaxy', () => this.toggle()),
       bus.on('nav:jump-requested', (req) => void this.jump(req.systemId, req.name, ctx)),
+      // [v5] K6: another course, and the question is asked anew.
+      bus.on('nav:route-set', () => (this.asked = null)),
       bus.on('system:entered', () => {
+        this.asked = null;
         this.rechart();
         this.publishOrigin();
       }),
@@ -242,6 +256,7 @@ export class MapMode implements GameModule {
 
   private toggle(): void {
     this.open = !this.open;
+    this.asked = null;
 
     // Flight holds the pointer captured so mouse motion steers; while it is
     // captured the cursor does not exist and nothing in the chart's DOM can be
@@ -276,13 +291,45 @@ export class MapMode implements GameModule {
       return jumpGate({ hasJumpDrive: false, rangeLy: 0, distanceLy: 0, systemId: null, nearest: [] });
     }
     const here = this.universe.system;
-    return jumpGate({
+    const g = jumpGate({
       hasJumpDrive: stats.hasJumpDrive,
       rangeLy: stats.jumpRangeLy,
       distanceLy: sel.distanceLy,
       systemId: sel.id,
       nearest: this.nearest(here),
     });
+    if (!g.ok || !this.noWayBack(sel)) return g;
+    const asked = this.asked?.id === sel.id && performance.now() - this.asked.atMs < ASKED_FOR_MS;
+    return { ok: true, warning: { asked, text: asked ? NO_RETURN_FUEL_AGAIN_TEXT : NO_RETURN_FUEL_TEXT } };
+  }
+
+  /** What the chart's panel tells of a charted system: from afar only its star (K1). */
+  private detailsOf(id: string): SystemDetails | null {
+    const stub = this.charted.find((c) => c.id === id);
+    if (!stub) return null;
+    const sys = generateSystem(this.universe.galaxy, stub);
+    const k = this.knowledge;
+    if (k && !k.visited(id)) return { ...(sys.stars[0] ? { spectralClass: sys.stars[0].spectralClass } : {}), note: 'UNVISITED' };
+    return { ...systemDetailsOf(sys), ...(k ? { note: surveyNote(k, sys) } : {}) };
+  }
+
+  /** [v5] K6: would the ship be at `sel` without the fuel for the jump back? */
+  private noWayBack(sel: { id: string; distanceLy: number }): boolean {
+    const k = this.knowledge;
+    const tank = this.universe.flight.propellant;
+    if (!k || !tank || sel.id === this.universe.system.id) return false;
+    // A belt the drone has seen is fuel. Asked last: it may take a generated system.
+    return noReturnFuel(tank.massKg, jumpPropellantKg(sel.distanceLy)) && !(k.visited(sel.id) && this.hasBelt(sel.id));
+  }
+
+  private hasBelt(id: string): boolean {
+    let b = this.beltMemo.get(id);
+    if (b === undefined) {
+      const stub = this.charted.find((c) => c.id === id);
+      if (!stub) return false;
+      this.beltMemo.set(id, (b = generateSystem(this.universe.galaxy, stub).hasAsteroidBelt));
+    }
+    return b;
   }
 
   /** The ids `nearestSystemIds` gives for the chart and the system now, computed once per pair. */
@@ -325,6 +372,12 @@ export class MapMode implements GameModule {
     const g = this.gate({ id: systemId, distanceLy });
     if (!g.ok) {
       bus.emit('log', { text: g.text, tone: 'warn' });
+      return;
+    }
+    // [v5] K6: no way back is asked about once; the same jump again goes.
+    if (g.warning && !g.warning.asked && this.warp.phase === 'idle') {
+      this.asked = { id: systemId, atMs: performance.now() };
+      bus.emit('log', { text: NO_RETURN_FUEL_AGAIN_TEXT, tone: 'warn' });
       return;
     }
     if (this.open) this.toggle();

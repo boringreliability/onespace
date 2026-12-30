@@ -29,6 +29,7 @@ import { memoryStore } from './memoryStore';
 import { migrate } from './migrate';
 import type { ActionEntry, Save } from './schema';
 import { WAL_KEY, WAL_SNAPSHOT_KEY, WAL_SNAPSHOT_REV_KEY, createWal, type Wal } from './wal';
+import { knownInFixture } from './testing/currentSave';
 
 const WALL = 1_800_000_000_000;
 
@@ -80,10 +81,11 @@ interface Ship3 {
 }
 type Save3 = Omit<Save, 'ship'> & { ship: Save['ship'] & Ship3; savedAt: Save['savedAt'] & { playSeconds?: number } };
 
-/** The v2 golden save (rev 12, seq ≤ 15, 1 810.5 kg metal) as format 4, the current one. */
+/** The v2 golden save (rev 12, seq ≤ 15, 1 810.5 kg metal) as format 5, the current one. */
 function s3(o: { revision?: number; parts?: Record<string, number>; installed?: Record<string, number>; builds?: Ship3['builds'] } = {}): Save3 {
   const s = structuredClone(v2golden) as unknown as Save3;
-  (s as { format: number }).format = 4;
+  (s as { format: number }).format = 5;
+  s.player = { ...s.player, known: knownInFixture() };
   s.revision = o.revision ?? 12;
   s.savedAt = { ...s.savedAt, playSeconds: 2_000 };
   s.ship = {
@@ -128,10 +130,10 @@ const ship3 = (s: Save | null): Ship3 => {
   return s.ship as unknown as Ship3;
 };
 
-function expectValidV4(s: Save | null): void {
+function expectValid(s: Save | null): void {
   const r = migrate(JSON.parse(JSON.stringify(s)));
   expect(r.ok, r.ok ? '' : `${r.reason}: ${r.issues.join('; ')}`).toBe(true);
-  expect(r.ok && r.migratedFrom).toBe(4);
+  expect(r.ok && r.migratedFrom).toBe(5);
 }
 
 // -----------------------------------------------------------------------------
@@ -146,7 +148,7 @@ describe('mergeCritical / loadForBoot — a build in the WAL (Review Focus 2)', 
     expect(ship.builds).toEqual([{ recipe: 'frame', remainingS: 60 }]);
     expect(r.save!.actions.at(-1)!.seq).toBe(16);
     expect(r.walApplied).toBe(true);
-    expectValidV4(r.save);
+    expectValid(r.save);
   });
 
   it('Given the same start both in the WAL and in the save (the save already holds seq 16), When the game boots, Then still one build and the price once', async () => {
@@ -170,7 +172,7 @@ describe('mergeCritical / loadForBoot — a build in the WAL (Review Focus 2)', 
     expect(ship.parts).toEqual({ frame: 1, circuit: 0, coil: 0, core: 0 });
     expect(ship.builds).toEqual([]);
     expect(ship.cargo.metal).toBe(1_810.5 - 400);
-    expectValidV4(r.save);
+    expectValid(r.save);
   });
 
   it('Given a CARGO BAY started and finished in the WAL on a ship holding 3 FRAMEs, When merged, Then the FRAMEs are spent, the CARGO BAY is installed and there is no build', () => {
@@ -180,7 +182,7 @@ describe('mergeCritical / loadForBoot — a build in the WAL (Review Focus 2)', 
     expect(ship.parts).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0 });
     expect(ship.installed['cargo-bay']).toBe(1);
     expect(ship.builds).toEqual([]);
-    expectValidV4(out);
+    expectValid(out);
   });
 
   it('Given two printers, a saved FRAME build with 50 s left, and a WAL start + finish of FRAME, When merged, Then the finish takes the build with the least time left: one FRAME build with 60 s remains and 1 FRAME is in the hold', () => {
@@ -246,7 +248,7 @@ describe('mergeCritical — a JUMP DRIVE finished in the WAL gets its logbook no
     expect(got).toHaveLength(1);
     const system = r.save!.player.system.name;
     expect(got[0]).toMatchObject({ key: 'drive:built', kind: 'note', system, title: 'JUMP DRIVE BUILT', body: NOTE_BODY(system) });
-    expectValidV4(r.save);
+    expectValid(r.save);
   });
 
   it('Given a save that already holds a drive:built note, When a WAL JUMP DRIVE finish is merged, Then there is still exactly one drive:built note', () => {
@@ -277,9 +279,9 @@ function newerOf(w: Wal): boolean {
   return n;
 }
 
-/** A snapshot written by a build that knows format 5. */
+/** A snapshot written by a build that knows format 6. */
 function plantNewerSnapshot(): string {
-  const future = { ...s3({ revision: 20 }), format: 5, hull: { paint: 'red' } };
+  const future = { ...s3({ revision: 20 }), format: 6, hull: { paint: 'red' } };
   storage.setItem(WAL_SNAPSHOT_KEY, JSON.stringify(future));
   storage.setItem(WAL_SNAPSHOT_REV_KEY, '20');
   return storage.getItem(WAL_SNAPSHOT_KEY)!;
@@ -308,19 +310,19 @@ function covering(revision = 12): Save {
 }
 
 describe('wal — a snapshot from a newer build (Review Focus 8)', () => {
-  it('Given a WAL snapshot claiming format 5, When read, Then newer is true and there is no snapshot to load', () => {
+  it('Given a WAL snapshot claiming format 6, When read, Then newer is true and there is no snapshot to load', () => {
     plantNewerSnapshot();
     expect(newerOf(wal)).toBe(true);
     expect(readTagged(wal).snapshot).toBeNull();
   });
 
-  it('Given a format 5 snapshot at revision 20, When a save of revision 999 is written, Then writeSnapshot answers false and the key’s bytes are unchanged', () => {
+  it('Given a format 6 snapshot at revision 20, When a save of revision 999 is written, Then writeSnapshot answers false and the key’s bytes are unchanged', () => {
     const bytes = plantNewerSnapshot();
     expect(wal.writeSnapshot(covering(999))).toBe(false);
     expect(storage.getItem(WAL_SNAPSHOT_KEY)).toBe(bytes);
   });
 
-  it('Given a format 5 snapshot, When clear(999) and then reset(), Then the snapshot key’s bytes are unchanged after each', () => {
+  it('Given a format 6 snapshot, When clear(999) and then reset(), Then the snapshot key’s bytes are unchanged after each', () => {
     const bytes = plantNewerSnapshot();
     wal.clear(999);
     expect(storage.getItem(WAL_SNAPSHOT_KEY)).toBe(bytes);
@@ -329,14 +331,14 @@ describe('wal — a snapshot from a newer build (Review Focus 8)', () => {
     expect(newerOf(wal)).toBe(true);
   });
 
-  it('Given a format 5 WAL snapshot and a valid save in the store, When the game boots, Then the stored save is continued and the notice is SAVE_NEWER_TEXT', async () => {
+  it('Given a format 6 WAL snapshot and a valid save in the store, When the game boots, Then the stored save is continued and the notice is SAVE_NEWER_TEXT', async () => {
     plantNewerSnapshot();
     const r = await loadForBoot(await storeWith(s3()), wal);
     expect(r.save?.revision).toBe(12);
     expect(r.notice).toBe(SAVE_NEWER_TEXT);
   });
 
-  it('Given a valid format 4 WAL snapshot and only known entries, When read, Then newer is false', () => {
+  it('Given a valid format 5 WAL snapshot and only known entries, When read, Then newer is false', () => {
     expect(wal.writeSnapshot(asSave(s3()))).toBe(true);
     expect(wal.appendCritical(start(16, 'frame'), SAVE_ID)).toBe(true);
     expect(newerOf(wal)).toBe(false);

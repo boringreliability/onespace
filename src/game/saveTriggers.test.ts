@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { AUTOSAVE_INTERVAL_S, AUTOSAVE_MIN_GAP_S, shouldAutosave, type SaveReason } from './saveTriggers';
 
 const ALWAYS: readonly SaveReason[] = ['emergency', 'hidden', 'manual', 'leave'];
-const GAPPED: readonly SaveReason[] = ['landed', 'mined', 'site', 'system'];
+const GAPPED: readonly SaveReason[] = ['landed', 'mined', 'site', 'scan', 'system'];
 
 describe('saveTriggers — the constants are the Global Constraints', () => {
   it('Given the module, Then AUTOSAVE_INTERVAL_S is 120 and AUTOSAVE_MIN_GAP_S is 5', () => {

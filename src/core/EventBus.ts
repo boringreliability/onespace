@@ -28,6 +28,8 @@ export interface GameEvents {
 
   'planet:approached': { planet: PlanetSpec; altitudeKm: number };
   'planet:left': { planet: PlanetSpec };
+  /** [v5] sub-plan 3: a world scanned or landed on for the first time. */
+  'knowledge:gained': { id: string };
   'planet:landed': { planet: PlanetSpec };
 
   'warp:charging': { progress: number };

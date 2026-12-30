@@ -22,6 +22,7 @@ import legacy from './fixtures/v0-legacy-log.json';
 import { legacyLogToV1, migrate } from './migrate';
 import { replay, zeroState } from './replay';
 import { SaveV1Schema, type SaveV1 } from './schema';
+import { knownInFixture } from './testing/currentSave';
 
 function goldenCopy(): SaveV1 {
   return structuredClone(golden) as unknown as SaveV1;
@@ -47,13 +48,13 @@ const ctx = {
 };
 
 describe('migrate — a v1 save', () => {
-  it('Given the golden v1 save, Then migrate lifts it to format 4 (beamResource ice, nothing else changed), from format 1', () => {
+  it('Given the golden v1 save, Then migrate lifts it to format 5 (beamResource ice, nothing else changed), from format 1', () => {
     const r = migrate(goldenCopy());
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.migratedFrom).toBe(1);
-    expect(r.save).toEqual(liftedTo4({ ...golden, format: 2, ship: { ...golden.ship, beamResource: 'ice' } }));
-    expect(JSON.parse(JSON.stringify(r.save))).toEqual(liftedTo4({ ...golden, format: 2, ship: { ...golden.ship, beamResource: 'ice' } }));
+    expect(r.save).toEqual(liftedToCurrent({ ...golden, format: 2, ship: { ...golden.ship, beamResource: 'ice' } }));
+    expect(JSON.parse(JSON.stringify(r.save))).toEqual(liftedToCurrent({ ...golden, format: 2, ship: { ...golden.ship, beamResource: 'ice' } }));
   });
 
   it('Given a deep-frozen golden save, Then migrate neither throws nor needs to write into it', () => {
@@ -351,7 +352,7 @@ function goldenV2(): LooseSave {
   return s;
 }
 
-describe('migrate — format 1 is lifted to format 4 (plan 6 task 1, Review Focus 1)', () => {
+describe('migrate — format 1 is lifted to format 5 (plan 6 task 1, Review Focus 1)', () => {
   it('Given the fixtures folder, Then it holds at least two format 1 saves, one with a checkpoint and a long log (the precondition of the upgrade tests)', () => {
     const fx = formatOneFixtures();
     expect(fx.map((f) => f.name).sort()).toEqual(expect.arrayContaining(['v1-golden.json', 'v1-long-checkpoint.json']));
@@ -363,14 +364,14 @@ describe('migrate — format 1 is lifted to format 4 (plan 6 task 1, Review Focu
 
   for (const f of formatOneFixtures()) {
     describe(f.name, () => {
-      it(`Given ${f.name} (format 1), When migrated, Then it is format 4, migratedFrom 1, beamResource "ice", and nothing else changed`, () => {
+      it(`Given ${f.name} (format 1), When migrated, Then it is format 5, migratedFrom 1, beamResource "ice", and nothing else changed`, () => {
         const before = SaveV1Schema.parse(structuredClone(f.raw));
         const r = migrate(structuredClone(f.raw));
         expect(r.ok, r.ok ? '' : r.issues.join('; ')).toBe(true);
         if (!r.ok) return;
         expect(r.migratedFrom).toBe(1);
         const out = structuredClone(r.save) as unknown as LooseSave;
-        expect(out.format).toBe(4);
+        expect(out.format).toBe(5);
         expect(out.ship.beamResource).toBe('ice');
         delete out.ship.beamResource;
         // Format 3's and format 4's fields too: what is left is format 1 as it was.
@@ -378,6 +379,8 @@ describe('migrate — format 1 is lifted to format 4 (plan 6 task 1, Review Focu
         delete (out.savedAt as Record<string, unknown>).playSeconds;
         expect((out.world as Record<string, unknown>).sites).toEqual([]);
         delete (out.world as Record<string, unknown>).sites;
+        expect((out.player as unknown as Record<string, unknown>).known).toEqual(knownInFixture());
+        delete (out.player as unknown as Record<string, unknown>).known;
         out.format = 1;
         expect(out).toEqual(before);
       });
@@ -387,7 +390,7 @@ describe('migrate — format 1 is lifted to format 4 (plan 6 task 1, Review Focu
         const r = migrate(structuredClone(f.raw));
         expect(r.ok).toBe(true);
         if (!r.ok) return;
-        expect((r.save as { format: unknown }).format, 'the save was lifted to format 4').toBe(4);
+        expect((r.save as { format: unknown }).format, 'the save was lifted to format 5').toBe(5);
         expect(r.save.ship.cargo).toEqual(before.ship.cargo);
         expect(r.save.ship.propellant.massKg).toBe(before.ship.propellant.massKg);
         expect(r.save.ship.propellant.capacityLossFrac).toBe(before.ship.propellant.capacityLossFrac);
@@ -400,7 +403,7 @@ describe('migrate — format 1 is lifted to format 4 (plan 6 task 1, Review Focu
         const r = migrate(structuredClone(f.raw));
         expect(r.ok).toBe(true);
         if (!r.ok) return;
-        expect((r.save as { format: unknown }).format, 'the save was lifted to format 4').toBe(4);
+        expect((r.save as { format: unknown }).format, 'the save was lifted to format 5').toBe(5);
         expect(r.save.actions).toEqual(before.actions);
         const s0 = { ...zeroState(), tank: { ...before.ship.propellant } };
         const a = replay(s0, before.actions);
@@ -417,7 +420,7 @@ describe('migrate — format 1 is lifted to format 4 (plan 6 task 1, Review Focu
         let r: ReturnType<typeof migrate> | undefined;
         expect(() => (r = migrate(frozen))).not.toThrow();
         expect(r!.ok, r!.ok ? '' : r!.issues.join('; ')).toBe(true);
-        expect(r!.ok && (r!.save as { format: unknown }).format, 'the save was lifted to format 4').toBe(4);
+        expect(r!.ok && (r!.save as { format: unknown }).format, 'the save was lifted to format 5').toBe(5);
         expect(frozen).toEqual(pristine);
         expect(frozen.format).toBe(1);
         expect('beamResource' in frozen.ship).toBe(false);
@@ -430,7 +433,7 @@ describe('migrate — format 1 is lifted to format 4 (plan 6 task 1, Review Focu
     const r = migrate(structuredClone(raw));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect((r.save as { format: unknown }).format, 'the save was lifted to format 4').toBe(4);
+    expect((r.save as { format: unknown }).format, 'the save was lifted to format 5').toBe(5);
     expect(r.save.actions[0]).toEqual(SaveV1Schema.parse(structuredClone(raw)).actions[0]);
     expect(r.save.actions[0]!.source).toBe('checkpoint');
   });
@@ -443,7 +446,7 @@ describe('migrate — format 2 itself (plan 6 task 1)', () => {
     expect(r.ok, r.ok ? '' : r.issues.join('; ')).toBe(true);
     if (!r.ok) return;
     expect(r.migratedFrom).toBe(2);
-    expect(r.save).toEqual(liftedTo4(s));
+    expect(r.save).toEqual(liftedToCurrent(s));
   });
 
   it('Given a format 2 save, When migrated twice (the result fed back in), Then it is a fixed point', () => {
@@ -454,7 +457,7 @@ describe('migrate — format 2 itself (plan 6 task 1)', () => {
     expect(r2.ok).toBe(true);
     if (!r2.ok) return;
     expect(r2.save).toEqual(r1.save);
-    expect(r2.migratedFrom).toBe(4);
+    expect(r2.migratedFrom).toBe(5);
   });
 
   it('Given a format 2 save with only an extra key, Then newer-build (R4 holds for the current format), and the raw save is untouched', () => {
@@ -500,7 +503,7 @@ describe('migrate — the new action never stands in a format 1 save (plan 6 tas
 });
 
 describe('migrate — a save from a newer version is named as one (plan 6 task 1)', () => {
-  for (const f of [5, 99]) {
+  for (const f of [6, 99]) {
     it(`Given format ${f}, Then newer-build (not unknown-format), the issue names ${f}, and the raw save is untouched`, () => {
       const raw = { ...goldenV2(), format: f };
       const before = structuredClone(raw);
@@ -522,8 +525,8 @@ describe('migrate — a save from a newer version is named as one (plan 6 task 1
     }
   });
 
-  it('Given format 5 with garbage inside (the content is never read), Then still newer-build', () => {
-    const r = migrate({ format: 5, ship: 'whatever' });
+  it('Given format 6 with garbage inside (the content is never read), Then still newer-build', () => {
+    const r = migrate({ format: 6, ship: 'whatever' });
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.reason).toBe('newer-build');
@@ -654,7 +657,7 @@ describe('Review fix I-1 (plan 6) — migrate is idempotent: a migrated save mig
     if (!r2.ok || !r3.ok) return;
     expect(r2.save).toEqual(r1.save);
     expect(r3.save).toEqual(r1.save);
-    expect(r2.migratedFrom).toBe(4);
+    expect(r2.migratedFrom).toBe(5);
   });
 });
 
@@ -730,13 +733,13 @@ describe('open choice 4 — migrate refuses an overflowing orientation the first
   });
 });
 
-// v5 sub-plan 2: the current format is 4. What UPGRADES[2] and UPGRADES[3] make of
-// a format 2 save — format 4 with the lifts' defaults, nothing else changed.
-function liftedTo4(s: object): object {
-  const o = structuredClone(s) as Record<string, unknown> & { savedAt: object; ship: object; world: object };
+// What UPGRADES[2] to UPGRADES[4] make of a format 2 save of the golden game — format 5 with the lifts' defaults, nothing else changed.
+function liftedToCurrent(s: object): object {
+  const o = structuredClone(s) as Record<string, unknown> & { savedAt: object; player: object; ship: object; world: object };
   return {
     ...o,
-    format: 4,
+    format: 5,
+    player: { ...o.player, known: knownInFixture() },
     savedAt: { ...o.savedAt, playSeconds: 0 },
     ship: {
       ...o.ship,

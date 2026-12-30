@@ -45,6 +45,7 @@ import { beltTargetName, type Belt } from '@/game/Belt';
 import { FIELD_RADIUS_KM } from '@/gen/belt';
 import { isSiteId } from '@/gen/siteIds';
 import type { Sites } from '@/game/Sites';
+import { UNSCANNED, type KnowledgeSource } from '@/game/Knowledge';
 import { BodyDotsRenderer, registerBodyDotsShots } from '@/render/BodyDots';
 import { MutableViewState } from '@/render/ViewState';
 import type { Hud, HudContact, HudTarget } from '@/ui/Hud';
@@ -66,6 +67,8 @@ export interface TargetingOptions {
   > | null;
   /** [v5] Sub-plan 2: the wrecks and outposts the player knows of. */
   readonly sites?: Pick<Sites, 'targets' | 'newContact' | 'known' | 'siteWorld' | 'siteVelocity' | 'siteRadius' | 'siteName' | 'siteKind'> | null;
+  /** [v5] Sub-plan 3: a world's class is told once it is known. Absent: always. */
+  readonly knowledge?: KnowledgeSource | null;
 }
 
 /** [v4-mining] Asteroids whose surface is within this range of the ship join the Tab cycle. */
@@ -98,6 +101,9 @@ export class Targeting implements GameModule {
   private beltRadius = 0;
   private targetName = '';
   private targetKind = '';
+  private readonly knowledge: KnowledgeSource | null;
+  /** The knowledge `targetKind` was written from: a scan of the target changes it. */
+  private kindAt = 0;
   /** The targeted body's name, cached at selection so resolving never slices. */
   private bodyName: string | null = null;
 
@@ -145,6 +151,7 @@ export class Targeting implements GameModule {
     this.hud = opts.hud ?? null;
     this.belt = opts.belt ?? null;
     this.sites = opts.sites ?? null;
+    this.knowledge = opts.knowledge ?? null;
     for (let i = 0; i < MAX_CONTACT_BRACKETS; i++) {
       this.contactPick.push(0);
       this.hudContacts.push({ x: 0, y: 0, behind: false });
@@ -345,6 +352,7 @@ export class Targeting implements GameModule {
   }
 
   private publish(dt: number, ctx: EngineContext): void {
+    if (this.body && this.knowledge && this.knowledge.version !== this.kindAt) this.onSelectionChanged();
     const h = this.hudTarget;
     this.rel.subVectors(this.tgtWorld, this.shipWorld);
     this.relVel.subVectors(this.tgtVel, this.shipVel);
@@ -458,6 +466,7 @@ export class Targeting implements GameModule {
 
   private onSelectionChanged(): void {
     this.hasPrevVessel = false;
+    this.kindAt = this.knowledge?.version ?? 0;
     const id = this.selection.id;
     this.bodyName = id !== null && id.startsWith('body:') ? id.slice(5) : null;
     if (id === null) {
@@ -469,7 +478,8 @@ export class Targeting implements GameModule {
       const name = id.slice(5);
       const b = this.universe.allBodies().find((x) => x.spec.name === name);
       this.targetName = name;
-      this.targetKind = b ? (b.spec.isMoon ? `moon · ${b.spec.type}` : b.spec.type) : '';
+      const cls = b && (this.knowledge?.knowsBody(b.spec.id) ?? true) ? b.spec.type : UNSCANNED;
+      this.targetKind = b ? (b.spec.isMoon ? `moon · ${cls}` : cls) : '';
       return;
     }
     if (id.startsWith('ast:') || id.startsWith('field:')) {

@@ -149,8 +149,13 @@ export interface JumpPropellantRow {
  * the fixed reference (R17, [v5] PRICE_REFERENCE_KG); it is SHOWN as a share of the CURRENT tank, the unit of
  * the HUD's tank %, so the two numbers compare directly after a cannibalization.
  */
+/** kg a jump of `distanceLy` costs. */
+export function jumpPropellantKg(distanceLy: number): number {
+  return jumpPropellantFraction(distanceLy) * PRICE_REFERENCE_KG;
+}
+
 export function jumpPropellantRow(p: Propellant, distanceLy: number): JumpPropellantRow {
-  const kg = jumpPropellantFraction(distanceLy) * PRICE_REFERENCE_KG;
+  const kg = jumpPropellantKg(distanceLy);
   const affordable = canAfford(p, kg);
   const cap = p.capacityKg;
   const shown = cap > 0 ? Math.round((kg / cap) * 100) : 0;
