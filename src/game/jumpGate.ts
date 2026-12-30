@@ -33,7 +33,25 @@ export function outOfRangeText(rangeLy: number): string {
   return `OUT OF RANGE — ${Math.round(rangeLy)} LY`;
 }
 
-export type JumpGate = { ok: true } | { ok: false; reason: 'no-drive' | 'out-of-range'; text: string };
+/** [v5] Sub-plan 3 (K6): the tank gets the ship there and not back; the first Enter only asks. */
+export const NO_RETURN_FUEL_TEXT = 'NO RETURN FUEL';
+export const NO_RETURN_FUEL_AGAIN_TEXT = 'NO RETURN FUEL — PRESS AGAIN TO JUMP';
+
+/** A jump that may be made, but not without being asked twice. `asked`: it has been, the next one jumps. */
+export interface JumpWarning {
+  readonly text: string;
+  readonly asked: boolean;
+}
+
+/**
+ * Would the ship arrive without the fuel for the same jump back? False when it
+ * cannot pay for the jump at all: that is a refusal, not a warning.
+ */
+export function noReturnFuel(tankKg: number, jumpKg: number): boolean {
+  return tankKg >= jumpKg && tankKg < 2 * jumpKg;
+}
+
+export type JumpGate = { ok: true; warning?: JumpWarning } | { ok: false; reason: 'no-drive' | 'out-of-range'; text: string };
 
 export interface JumpGateInput {
   readonly hasJumpDrive: boolean;

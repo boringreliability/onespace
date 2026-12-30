@@ -217,6 +217,7 @@ describe('Universe from a save — the saved system, from the first frame', () =
       player: {
         system: { id: n.id, seed: n.seed, name: n.name, positionLy: [n.position[0], n.position[1], n.position[2]] },
         parentId: null,
+        known: s0.player.known,
         flight: { ...s0.player.flight, position: [0, 0, 9e8], grounded: false },
       },
     };

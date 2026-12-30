@@ -29,11 +29,13 @@
  *  - 2 (`SaveV2Schema`, sub-plan 6): format 1 plus the cargo action
  *    `jettison` (one resource, kg) and `ship.beamResource` (the resource the
  *    mining beam takes). Read only by `migrate`, before the lift.
- *  - 4 (`SaveV4Schema`, CURRENT, v5 sub-plan 2): format 3 plus the part and
+ *  - 5 (`SaveV5Schema`, CURRENT, v5 sub-plan 3): format 4 plus `player.known`,
+ *    what the drone has seen (gen/knowledge.ts). The action entries are format
+ *    4's, unchanged. `Save` is format 5 — what the rest of the code means by
+ *    "a save".
+ *  - 4 (`SaveV4Schema`, v5 sub-plan 2; read only by `migrate`): format 3 plus the part and
  *    recipe `core`, `world.sites`, the journal source `site` and the stamp
  *    `prices: 2` on a build paid at a price that has changed since format 3.
- *    `Save` and `ActionEntry` are format 4 — what the rest of the code means
- *    by "a save".
  *  - 3 (`SaveV3Schema`, v5 sub-plan 1; read only by `migrate`): format 2 plus
  *    `savedAt.playSeconds` and, in `ship`, `installed`, `inheritedDrive`,
  *    `parts`, `knownRecipes` and `builds`; the journal source `build`
@@ -55,7 +57,7 @@ import { PART_IDS, PRINT_IDS } from '@/ship/recipes';
 import { THING_IDS } from '@/ship/shipStats';
 import { shipConsistencyIssues } from './consistency';
 
-export const CURRENT_FORMAT = 4;
+export const CURRENT_FORMAT = 5;
 
 // --- primitives --------------------------------------------------------------
 
@@ -443,7 +445,10 @@ const SiteActionSchema = closed(
   }),
 );
 
-/** The current format's action entries (format 4): the save, the WAL and the journal. */
+/**
+ * The current format's action entries: the save, the WAL and the journal. Formats 4 and 5
+ * share them, and 4 is released: a change here needs its own copy for format 4 first (R4).
+ */
 export const ActionEntrySchema = z.discriminatedUnion('source', [
   ...sharedEntries(CargoActionSchema),
   entry('checkpoint', z.strictObject({ ...CHECKPOINT_FIELDS, build: checkpointBuild(PART_IDS, THING_IDS, PRINT_IDS).optional() })),
@@ -599,34 +604,54 @@ const WorldSchemaV4 = z.strictObject({
     .refine((l) => new Set(l.map((x) => x.id)).size === l.length, { message: 'a site is there twice' }),
 });
 
-/** Format 4, the current one (v5 sub-plan 2): format 3 plus the CORE, the sites and what was done there. */
+/** Format 4 (v5 sub-plan 2): format 3 plus the CORE, the sites and what was done there. Frozen (R4). */
+const FORMAT_4 = {
+  format: z.literal(4),
+  saveId: z.uuid(),
+  universeId,
+  revision: z.number().int().min(1),
+  savedAt: z.strictObject({ ...clocks, playSeconds: amount }),
+  player: PlayerSchema,
+  ship: z.strictObject({
+    propellant: PropellantStateSchema,
+    cargo: perResource(amount),
+    emergencyTimesUsed: count,
+    beamResource: ResourceSchema,
+    /** How many of each thing is installed (the five thing ids, all of them). */
+    installed: closedRecord(THING_IDS, count),
+    /** The drive a v4 save inherits (the lift sets it); a new game has none. */
+    inheritedDrive: z.boolean(),
+    /** Whole parts in the hold (every part id, all of them). */
+    parts: closedRecord(PART_IDS, count),
+    /** The printable recipes the ship knows: print ids, each once. */
+    knownRecipes: knownRecipes(PrintIdSchema),
+    /** The builds in the printers, in slot order. */
+    builds: z.array(savedBuild(PrintIdSchema)),
+  }),
+  log: LogSchema,
+  world: WorldSchemaV4,
+  actions: z.array(ActionEntrySchema),
+};
+
 export const SaveV4Schema = z
+  .strictObject(FORMAT_4)
+  .refine(inOwnUniverse, otherUniverse())
+  .superRefine((s, ctx) => {
+    for (const message of shipConsistencyIssues(s.ship)) ctx.addIssue({ code: 'custom', message, path: ['ship'] });
+  });
+
+/** Ids, each once. */
+const idList = z.array(z.string().min(1)).refine((l) => new Set(l).size === l.length, { message: 'an id is there twice' });
+
+/** Mirrors `Known` (src/gen/knowledge.ts). */
+const KnownSchema = closed(z.strictObject({ systems: idList, scanned: idList, landed: idList }));
+
+/** Format 5, the current one (v5 sub-plan 3): format 4 plus what the drone has seen. */
+export const SaveV5Schema = z
   .strictObject({
-    format: z.literal(4),
-    saveId: z.uuid(),
-    universeId,
-    revision: z.number().int().min(1),
-    savedAt: z.strictObject({ ...clocks, playSeconds: amount }),
-    player: PlayerSchema,
-    ship: z.strictObject({
-      propellant: PropellantStateSchema,
-      cargo: perResource(amount),
-      emergencyTimesUsed: count,
-      beamResource: ResourceSchema,
-      /** How many of each thing is installed (the five thing ids, all of them). */
-      installed: closedRecord(THING_IDS, count),
-      /** The drive a v4 save inherits (the lift sets it); a new game has none. */
-      inheritedDrive: z.boolean(),
-      /** Whole parts in the hold (every part id, all of them). */
-      parts: closedRecord(PART_IDS, count),
-      /** The printable recipes the ship knows: print ids, each once. */
-      knownRecipes: knownRecipes(PrintIdSchema),
-      /** The builds in the printers, in slot order. */
-      builds: z.array(savedBuild(PrintIdSchema)),
-    }),
-    log: LogSchema,
-    world: WorldSchemaV4,
-    actions: z.array(ActionEntrySchema),
+    ...FORMAT_4,
+    format: z.literal(5),
+    player: z.strictObject({ ...PlayerSchema.shape, known: KnownSchema }),
   })
   .refine(inOwnUniverse, otherUniverse())
   .superRefine((s, ctx) => {
@@ -634,7 +659,10 @@ export const SaveV4Schema = z
   });
 
 /** A save in the current format: what the rest of the code means by "a save". */
-export type Save = z.infer<typeof SaveV4Schema>;
+export type Save = z.infer<typeof SaveV5Schema>;
+
+/** A format-4 save, as `SaveV4Schema` reads it. Only `migrate` (before its lift) and its tests deal in these. */
+export type SaveFormat4 = z.infer<typeof SaveV4Schema>;
 
 /** A format-3 save, as `SaveV3Schema` reads it. Only `migrate` (before its lift) and its tests deal in these. */
 export type SaveFormat3 = z.infer<typeof SaveV3Schema>;

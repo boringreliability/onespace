@@ -1,0 +1,67 @@
+== kort, HUD og mål (know.mjs)
+chosen {"name":"Remit 31 / Fyss","type":"ocean","moon":"Remit 31 / Fyss I","moonType":"barren","planets":8,"system":"Fyss","near":"Skruzvir Margin"}
+b2-1-systemkort-foer name: Remit 31 / Fyss | type: unscanned · ? moons | range: 0.01 Mm | eta: — | gravity: ?
+HUD Remit 31 / Fyss / unscanned
+moon by Tab true
+HUD Remit 31 / Fyss I / moon · unscanned
+b1-ubesoegt CONTACT SKRUZVIR MARGIN CLASS G · 5700 K OUTPUT 0.92 L☉ PLANETS -- RANGE 7.68 LY JUMP EST 7 S JUMP COST NO DRIVE UNVISITED
+b2-2-galaksekort-foer CONTACT FYSS CLASS M · 3145 K OUTPUT 9.8E-3 PLANETS 8 · BELT RANGE CURRENT JUMP EST -- JUMP COST -- 0 / 8 SCANNED
+planet by Tab true
+there; HUD Remit 31 / Fyss / unscanned
+log [
+  'COURSE PLOTTED: FYSS',
+  'CHART STOWED',
+  'CRUISE — SPOOLING',
+  'CRUISE DENIED — MASS TOO CLOSE',
+  'SWEEPING — REMIT 31 / FYSS',
+  'LOGGED — REMIT 31 / FYSS'
+]
+HUD Remit 31 / Fyss / ocean
+b2-3-systemkort-efter name: Remit 31 / Fyss | type: ocean · 1 moon | range: 0.01 Mm | eta: — | gravity: 5.4 m/s²
+HUD Remit 31 / Fyss I / moon · barren
+b2-4-galaksekort-efter CONTACT FYSS CLASS M · 3145 K OUTPUT 9.8E-3 PLANETS 8 · BELT RANGE CURRENT JUMP EST -- JUMP COST -- 1 / 8 SCANNED
+b6-systemkort-efter-indlaes name: Remit 31 / Fyss | type: ocean · 1 moon | range: 0.01 Mm | eta: — | gravity: 5.4 m/s²
+errors [
+  'Failed to load resource: the server responded with a status of 500 (Internal Server Error)',
+  'Failed to load resource: the server responded with a status of 500 (Internal Server Error)'
+]
+
+== advarsel med Enter, Escape (warn.mjs)
+{"name":"Skruzvir Margin","ly":7.681750138516235,"kg":1414.5400110812989,"tank":2121.8100166219483}
+selected: COURSE PLOTTED SKRUZVIR MARGIN FROM FYSS RANGE 7.68 LY JUMP EST 7 S COST PROPELLANT 7 % CLASS G [ENTER] NO RETURN FUEL [ESC] CANCEL [
+  'CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY',
+  'STELLAR CHART ONLINE',
+  'CHART — GALACTIC · DRAG TO ORBIT · WHEEL TO ZOOM · CLICK A SYSTEM',
+  'COURSE PLOTTED: SKRUZVIR MARGIN'
+]
+Enter 1: COURSE PLOTTED SKRUZVIR MARGIN FROM FYSS RANGE 7.68 LY JUMP EST 7 S COST PROPELLANT 7 % CLASS G [ENTER] NO RETURN FUEL — PRESS AGAIN TO JUMP [ESC] CANCEL [ 'NO RETURN FUEL — PRESS AGAIN TO JUMP' ] fuel 2121.8100166219483 still in true
+Enter 2: Fyss -> Skruzvir Margin fuel 707.2700055406494 [
+  'CHART STOWED',
+  'JUMP AUTHORISED — Skruzvir Margin',
+  'JUMP DRIVE SPOOLING — SKRUZVIR MARGIN',
+  'WARP',
+  'LOGGED — SKRUZVIR MARGIN',
+  'ARRIVED — SKRUZVIR MARGIN'
+]
+chart open [ true, true ]
+after Escape [ false, false ] pause menu false
+errors [
+  'Failed to load resource: the server responded with a status of 500 (Internal Server Error)'
+]
+
+== J i flugt (j.mjs)
+J 1: [ 'NO RETURN FUEL — PRESS AGAIN TO JUMP' ] Fyss
+J efter 16 s: [ 'NO RETURN FUEL — PRESS AGAIN TO JUMP' ] Fyss
+J straks igen: [
+  'JUMP AUTHORISED — Skruzvir Margin',
+  'JUMP DRIVE SPOOLING — SKRUZVIR MARGIN'
+]
+Fyss -> Skruzvir Margin
+
+== gamle saves (saves.mjs)
+v5-delplan-2 its logbook: ["arrival: Fyss","world: Remit 31 / Fyss"]
+v5-delplan-2 continued here: {"facts":{"systems":["gx-1mwhji--377.-3.266.1"],"scanned":["gx-1mwhji--377.-3.266.1:p2"],"landed":[]},"knownBodies":["Remit 31 / Fyss","Remit 31 / Fyss I"],"all":13,"drive":false,"fuel":12000}
+v4 its logbook: ["arrival: Fyss","world: Remit 31 / Fyss"]
+v4 continued here: {"facts":{"systems":["gx-1mwhji--377.-3.266.1"],"scanned":["gx-1mwhji--377.-3.266.1:p2"],"landed":[]},"knownBodies":["Remit 31 / Fyss","Remit 31 / Fyss I"],"all":13,"drive":true,"fuel":12000}
+v5-foer-delplan-2 its logbook: ["arrival: Fyss","world: Remit 31 / Fyss"]
+v5-foer-delplan-2 continued here: {"facts":{"systems":["gx-1mwhji--377.-3.266.1"],"scanned":["gx-1mwhji--377.-3.266.1:p2"],"landed":[]},"knownBodies":["Remit 31 / Fyss","Remit 31 / Fyss I"],"all":13,"drive":false,"fuel":12000}

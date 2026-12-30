@@ -20,7 +20,7 @@
  *
  * Runs against a REAL Universe (as capture.test.ts) with a real Printer on
  * the Universe's own play clock, ShipState and hold. Fields of format 3 are
- * reached through local types; SaveV4Schema through the schema module.
+ * reached through local types; SaveV5Schema through the schema module.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -159,8 +159,8 @@ const playSecondsOf = (s: Save): number => {
 };
 
 function expectValidV4(s: Save): void {
-  const v4 = (schemaModule as unknown as { SaveV4Schema?: { safeParse(x: unknown): { success: boolean; error?: { issues: unknown[] } } } }).SaveV4Schema;
-  if (!v4) throw new Error('src/save/schema.ts does not export SaveV4Schema yet');
+  const v4 = (schemaModule as unknown as { SaveV5Schema?: { safeParse(x: unknown): { success: boolean; error?: { issues: unknown[] } } } }).SaveV5Schema;
+  if (!v4) throw new Error('src/save/schema.ts does not export SaveV5Schema yet');
   const p = v4.safeParse(JSON.parse(JSON.stringify(s)));
   expect(p.success, JSON.stringify(p.error?.issues ?? [])).toBe(true);
 }
@@ -195,9 +195,9 @@ describe('round trip with a fitted ship (Review Focus 7)', () => {
     return s;
   }
 
-  it('Given a fitted ship, When buildSave, Then the save holds the fit, the parts, the known recipes, the build and the play clock, and is a valid format 4 save', () => {
+  it('Given a fitted ship, When buildSave, Then the save holds the fit, the parts, the known recipes, the build and the play clock, and is a valid format 5 save', () => {
     const s = fitted();
-    expect(s.format).toBe(4);
+    expect(s.format).toBe(5);
     expect(playSecondsOf(s)).toBe(1_234.5);
     const sh = ship3(s);
     expect(sh.installed).toEqual({ ...NOTHING, 'cargo-bay': 2, 'tank-section': 1 });
@@ -361,6 +361,7 @@ describe('a v4 (format 2) save loads as the ship it was (Review Focus 1)', () =>
     delete v2.savedAt.playSeconds;
     for (const k of ['installed', 'inheritedDrive', 'parts', 'knownRecipes', 'builds']) delete v2.ship[k];
     delete v2.world.sites;
+    delete (v2 as unknown as { player: { known?: unknown } }).player.known;
     const m = migrate(JSON.parse(JSON.stringify(v2)));
     expect(m.ok).toBe(true);
     if (!m.ok) return;

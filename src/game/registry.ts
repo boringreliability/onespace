@@ -65,6 +65,8 @@ import { Pause } from '@/ui/Pause';
 import { Hints } from '@/ui/Hints';
 import { Emergency } from '@/game/Emergency'; // [v4-fuel]
 import { Sites, rocksAndWrecks } from '@/game/Sites';
+import { Knowledge } from '@/game/Knowledge'; // [v5] sub-plan 3
+import { knownFromLog } from '@/gen/knowledge';
 import { SiteModels } from '@/render/SiteModels';
 import { Mining } from '@/game/Mining'; // [v4-mining]
 import { Printer } from '@/game/Printer'; // [v5] plan 1 task 4
@@ -500,6 +502,11 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   // What happens at one goes to the WAL at once (saveGame is made below).
   const sites = new Sites({ universe, belt, worldState, onAct: () => saveGame?.criticalActions() });
   await engine.add(sites);
+  // [v5] sub-plan 3: what the drone has seen; the charts and the HUD's target ask it.
+  // A new game knows what its opening log does; a save puts its own back (applySave).
+  const knowledge = new Knowledge(universe);
+  knowledge.restore(knownFromLog(shipLog.all(), universe.system.id));
+  await engine.add(knowledge);
   const rocks = rocksAndWrecks(belt, sites);
   // Landed beside an outpost, the camera is composed on it.
   pilot.landedSubject = (out) => {
@@ -528,7 +535,7 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   const asteroids = new Asteroids({ belt, universe });
   await engine.add(asteroids);
   await engine.add(new SiteModels({ universe, sites, worldState }));
-  const targeting = new Targeting({ universe, traffic, hud, belt, sites });
+  const targeting = new Targeting({ universe, traffic, hud, belt, sites, knowledge });
   await engine.add(targeting);
   // -- v3 T4: drive field → sky, silent events → audio, K formation ----------
   const flightSense = new FlightSense({ universe, cruise, traffic, targeting, audio, sky, belt });
@@ -545,12 +552,12 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   progress(0.855, 'plotting the local chart');
   // Registered before MapMode: it owns the M key and decides when the galaxy
   // chart takes over, so it must be listening before anything can press it.
-  const systemMap = new SystemMap({ universe, sites });
+  const systemMap = new SystemMap({ universe, sites, knowledge });
   await engine.add(systemMap);
   registerSystemMapShots(systemMap);
 
   progress(0.86, 'charting the galaxy');
-  const map = new MapMode({ universe, warp });
+  const map = new MapMode({ universe, warp, knowledge });
   await engine.add(map);
 
   // --- v2 phase 1, track D: J, pause, recovery, NAV ADVISORY -----------------
@@ -623,7 +630,7 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   saveGame = new SaveGame({
     // [v4-resources] plan 6 task 2: the beam's choice is saved (beamResource) and loaded back (setBeamResource).
     // [v5] plan 1 task 5: the printer's builds are saved and loaded back (printer).
-    world: { universe, worldState, shipLog, emergency, journal, cruise, input: engine.input, beamResource: () => mining.beamResource, setBeamResource: (r: Resource) => mining.setBeamResource(r), printer },
+    world: { universe, worldState, shipLog, emergency, journal, cruise, input: engine.input, beamResource: () => mining.beamResource, setBeamResource: (r: Resource) => mining.setBeamResource(r), printer, knowledge },
     store: boot.store,
     wal,
     lock: boot.lock,
@@ -633,7 +640,7 @@ export async function registerModules(engine: Engine, progress: ProgressFn, boot
   });
   await engine.add(saveGame);
   // The same world, for applySave: what the save holds goes back into these.
-  const saveWorld = { universe, worldState, shipLog, emergency, journal, cruise, input: engine.input, beamResource: () => mining.beamResource, setBeamResource: (r: Resource) => mining.setBeamResource(r), printer };
+  const saveWorld = { universe, worldState, shipLog, emergency, journal, cruise, input: engine.input, beamResource: () => mining.beamResource, setBeamResource: (r: Resource) => mining.setBeamResource(r), printer, knowledge };
   // [v4-save] Task 6: put the save back and continue it — before flight starts,
   // so revisions go on and nothing the boot queued saves the opening world.
   const notices: string[] = [...boot.notices];

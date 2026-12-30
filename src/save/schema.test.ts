@@ -22,8 +22,8 @@ function goldenCopy(): SaveV1 {
 }
 
 describe('SaveV1Schema — the golden save', () => {
-  it('Given the current format constant, Then it is 4', () => {
-    expect(CURRENT_FORMAT).toBe(4);
+  it('Given the current format constant, Then it is 5', () => {
+    expect(CURRENT_FORMAT).toBe(5);
   });
 
   it('Given the golden v1 save, Then it parses and round-trips through JSON unchanged', () => {
@@ -419,8 +419,8 @@ function v2Save(beam: unknown = 'metal'): Loose {
 }
 
 describe('save format 2 — the schema (plan 6 task 1)', () => {
-  it('Given the format constant, Then it is 4: format 2 is an older one', () => {
-    expect(CURRENT_FORMAT).toBe(4);
+  it('Given the format constant, Then it is 5: format 2 is an older one', () => {
+    expect(CURRENT_FORMAT).toBe(5);
   });
 
   it('Given a format 2 save with a jettison entry and beamResource "metal", Then SaveV2Schema accepts it and keeps both', () => {

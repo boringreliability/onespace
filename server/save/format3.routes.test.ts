@@ -2,10 +2,10 @@
  * v5 sub-plan 1, Task 5 (phase A) — save format 3 on the server. Real Postgres,
  * real createApp (as routes.test.ts).
  *
- *  - A format 4 save (the current one, v5 sub-plan 2) is accepted and stored as sent.
- *  - Format 1, 2 and 3 saves are accepted and stored lifted to format 4
+ *  - A format 5 save (the current one, v5 sub-plan 2) is accepted and stored as sent.
+ *  - Format 1, 2 and 3 saves are accepted and stored lifted to format 5
  *    (the route validates through the shared `migrate`).
- *  - A format 5 save is refused as a newer format is today: 400 invalid-save.
+ *  - A format 6 save is refused as a newer format is today: 400 invalid-save.
  *  - Every save that does not hang together (Review Focus 5) is 400
  *    invalid-save, and nothing is stored.
  *  - A conflict resolve whose base is a `save_revisions` row written before
@@ -26,6 +26,7 @@ import type { Config } from '../config';
 import { migrate } from '../migrate';
 import { putSave } from './repo';
 import { withTestSchema, type TestSchema } from '../test/db';
+import { knownInFixture } from '../../src/save/testing/currentSave';
 
 const ORIGIN = 'https://onespace.example';
 const T0 = 1_700_000_000_000;
@@ -129,9 +130,10 @@ function mk3(revision = 1): Save3 {
 }
 
 /** The same save in the current format: a CORE aboard and known, a wreck read. */
-function mk4(revision = 1): Save3 {
+function mkCurrent(revision = 1): Save3 {
   const s = mk3(revision);
-  s.format = 4;
+  s.format = 5;
+  s.player = { ...(s.player as object), known: knownInFixture() };
   s.ship.parts = { ...s.ship.parts, core: 1 };
   s.ship.knownRecipes = [...PRINT_IDS];
   s.world = { ...(s.world as object), sites: [{ id: 'wreck:sys-fyss:0', marks: ['read'] }] };
@@ -145,9 +147,9 @@ const lifted = (raw: unknown): Record<string, unknown> => {
 };
 
 describe('save formats 3 and 4 on the server (plan 1 task 5, sub-plan 2)', () => {
-  it('Given an empty cloud, When a format 4 save (fit, parts, a build, a build entry, a site) is PUT, Then 200 { revision }, the head is the save as sent, and GET returns it', async () => {
+  it('Given an empty cloud, When a format 5 save (fit, parts, a build, a build entry, a site) is PUT, Then 200 { revision }, the head is the save as sent, and GET returns it', async () => {
     const a = await mkUser('a');
-    const s = mk4(4);
+    const s = mkCurrent(4);
     const res = await put(a, s, null);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ revision: 4 });
@@ -159,12 +161,12 @@ describe('save formats 3 and 4 on the server (plan 1 task 5, sub-plan 2)', () =>
     ['format 1', v1golden],
     ['format 2', v2golden],
   ] as const) {
-    it(`Given an empty cloud, When a ${name} save is PUT, Then 200 and the stored head is that save lifted to format 4 with the defaults`, async () => {
+    it(`Given an empty cloud, When a ${name} save is PUT, Then 200 and the stored head is that save lifted to format 5 with the defaults`, async () => {
       const a = await mkUser('a');
       const res = await put(a, structuredClone(raw), null);
       expect(res.status).toBe(200);
       const body = (await headRow(a.id))?.body as Save3;
-      expect(body.format).toBe(4);
+      expect(body.format).toBe(5);
       expect(body.ship.installed).toEqual({ 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 });
       expect(body.ship.inheritedDrive).toBe(true);
       expect(body.ship.builds).toEqual([]);
@@ -173,12 +175,12 @@ describe('save formats 3 and 4 on the server (plan 1 task 5, sub-plan 2)', () =>
     });
   }
 
-  it('Given an empty cloud, When a format 3 save (an older build, a build running) is PUT, Then 200 and the stored head is that save lifted to format 4: its build kept, no CORE, no sites', async () => {
+  it('Given an empty cloud, When a format 3 save (an older build, a build running) is PUT, Then 200 and the stored head is that save lifted to format 5: its build kept, no CORE, no sites', async () => {
     const a = await mkUser('a');
     const s = mk3(4);
     expect((await put(a, s, null)).status).toBe(200);
     const body = (await headRow(a.id))?.body as Save3;
-    expect(body.format).toBe(4);
+    expect(body.format).toBe(5);
     expect(body.ship.parts).toEqual({ frame: 1, circuit: 0, coil: 0, core: 0 });
     expect(body.ship.knownRecipes).not.toContain('core');
     expect(body.ship.builds).toEqual([{ recipe: 'frame', remainingS: 30 }]);
@@ -186,11 +188,11 @@ describe('save formats 3 and 4 on the server (plan 1 task 5, sub-plan 2)', () =>
     expect(body).toEqual(lifted(s));
   });
 
-  it('Given a stored format 4 save, When a format 5 save is PUT, Then 400 { error: "invalid-save" } and the head is unchanged', async () => {
+  it('Given a stored format 5 save, When a format 6 save is PUT, Then 400 { error: "invalid-save" } and the head is unchanged', async () => {
     const a = await mkUser('a');
-    const s = mk4(1);
+    const s = mkCurrent(1);
     expect((await put(a, s, null)).status).toBe(200);
-    const res = await put(a, { ...mk4(2), format: 5 }, head(s));
+    const res = await put(a, { ...mkCurrent(2), format: 6 }, head(s));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'invalid-save' });
     expect((await headRow(a.id))?.revision).toBe(1);
@@ -223,7 +225,7 @@ describe('save formats 3 and 4 on the server (plan 1 task 5, sub-plan 2)', () =>
   }
 
   for (const keep of ['device', 'cloud'] as const) {
-    it(`Given a head stored with a save_revisions digest from before format 3 (no buildSpentKg) and a diverged format 3 device save that built a FRAME, When resolved keeping "${keep}", Then 200 and the result is a valid format 4 save`, async () => {
+    it(`Given a head stored with a save_revisions digest from before format 3 (no buildSpentKg) and a diverged format 3 device save that built a FRAME, When resolved keeping "${keep}", Then 200 and the result is a valid format 5 save`, async () => {
       const a = await mkUser('a');
       const base = structuredClone(v2golden) as unknown as Save3;
       base.revision = 5;
@@ -240,7 +242,7 @@ describe('save formats 3 and 4 on the server (plan 1 task 5, sub-plan 2)', () =>
       expect(res.status).toBe(200);
       const body = (await res.json()) as { revision: number; save: Save3 };
       expect(body.revision).toBe(7);
-      expect(body.save.format).toBe(4);
+      expect(body.save.format).toBe(5);
       const m = migrateSave(body.save);
       expect(m.ok, m.ok ? '' : m.issues.join('; ')).toBe(true);
       // The device's FRAME was paid for, not lost: keeping the cloud, its metal is untouched.

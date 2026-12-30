@@ -282,14 +282,14 @@ describe('resolveSameGame — revision, identity, what is kept, purity', () => {
     expect(out.actions.length).toBeGreaterThan(0);
   });
 
-  it('Given any resolved result, Then it passes SaveV4Schema.parse', () => {
+  it('Given any resolved result, Then it passes SaveV5Schema.parse', () => {
     const base = digest({ tankKg: 12_000, cargo: { ice: 500, metal: 300 }, emergencyTimesUsed: 0 });
     const out = resolveSameGame(
       save({ tank: 11_000, cargo: { ice: 800 }, loss: 0.9, entries: [mined(A1, 'ice', 100, 1_000)] }),
       save({ tank: 600, cargo: {}, loss: 0.5, emergency: 1, revision: 8, entries: [mined(A2, 'metal', 5, 2_000)] }),
       base,
     );
-    expect(() => SaveV4Schema.parse(out)).not.toThrow();
+    expect(() => SaveV5Schema.parse(out)).not.toThrow();
   });
 
   it('Given the inputs, When resolved, Then neither input nor the base is mutated, and the result shares no structure with them', () => {
@@ -365,12 +365,12 @@ describe('cardSummary — the conflict screen', () => {
 // v5 sub-plan 1, Task 5 (phase A): the current schema, read at run time until
 // schema.ts exports it, so `tsc` stays clean before phase B. Used only inside
 // tests, after this module has run.
-const SaveV4Schema = {
+const SaveV5Schema = {
   safeParse: (x: unknown): { success: boolean } => v4Schema().safeParse(x),
   parse: (x: unknown): unknown => v4Schema().parse(x),
 };
 function v4Schema(): { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown } {
-  const s = (schemaModule as unknown as Record<string, unknown>).SaveV4Schema;
-  if (!s) throw new Error('src/save/schema.ts does not export SaveV4Schema yet');
+  const s = (schemaModule as unknown as Record<string, unknown>).SaveV5Schema;
+  if (!s) throw new Error('src/save/schema.ts does not export SaveV5Schema yet');
   return s as { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown };
 }

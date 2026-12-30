@@ -36,7 +36,7 @@ import { bus } from '@/core/EventBus';
 import { PROBE_TANK_CAPACITY_KG, Propellant } from '@/ship/propellant';
 import { StarMap, jumpCostCell } from './StarMap';
 
-type JumpGate = { ok: true } | { ok: false; reason: 'no-drive' | 'out-of-range'; text: string };
+type JumpGate = { ok: true; warning?: { text: string; asked: boolean } } | { ok: false; reason: 'no-drive' | 'out-of-range'; text: string };
 type GateFn = (sel: { id: string; distanceLy: number } | null) => JumpGate;
 type Cell = { text: string; warn: boolean };
 
@@ -326,5 +326,59 @@ describe('a held Enter on the chart (Task 6 review, I1; Review Focus 11)', () =>
     proto.onKeyDown.call(m, enter);
     for (let i = 0; i < 14; i++) proto.onKeyDown.call(m, held);
     expect(requests).toEqual(['sys-far']);
+  });
+});
+
+describe('StarMap.confirmJump — no return fuel (v5 sub-plan 3, K6)', () => {
+  /** A chart whose gate asks once, as MapMode's does: the request itself marks it asked. */
+  function warned() {
+    const m = chart('sys-b');
+    const flash = vi.fn();
+    Object.assign(m, { flashRefusal: flash });
+    let asked = false;
+    setGate(m, () => ({ ok: true, warning: { asked, text: asked ? 'NO RETURN FUEL — PRESS AGAIN TO JUMP' : 'NO RETURN FUEL' } }));
+    offs.push(bus.on('nav:jump-requested', () => (asked = true)));
+    return { m, flash };
+  }
+
+  it('Given the warning, When Enter is pressed, Then the chart stays open and flashes; pressed again, it closes', () => {
+    const { m, flash } = warned();
+    proto.onKeyDown.call(m, enter);
+    expect(m.setOpen).not.toHaveBeenCalled();
+    expect(flash).toHaveBeenCalledTimes(1);
+    proto.onKeyDown.call(m, enter);
+    expect(m.setOpen).toHaveBeenCalledWith(false);
+    expect(requests).toEqual(['sys-b', 'sys-b']);
+  });
+
+  it('Given Enter held down, Then the repeats do not answer the warning', () => {
+    const { m } = warned();
+    proto.onKeyDown.call(m, enter);
+    for (let i = 0; i < 20; i++) proto.onKeyDown.call(m, { ...enter, repeat: true });
+    expect(requests).toEqual(['sys-b']);
+    expect(m.setOpen).not.toHaveBeenCalled();
+  });
+
+  it('Given the warning changes, Then the confirm panel is written again (fuelKey)', () => {
+    const { m } = warned();
+    const sel = { id: 'sys-b', distanceLy: 5 };
+    const before = proto.fuelKey.call(m, 5, sel);
+    proto.onKeyDown.call(m, enter);
+    expect(proto.fuelKey.call(m, 5, sel)).not.toBe(before);
+  });
+
+  it('Given a jump already running (MapMode does not ask), When Enter is pressed, Then the chart closes as before', () => {
+    const m = chart('sys-b');
+    setGate(m, () => ({ ok: true, warning: { asked: false, text: 'NO RETURN FUEL' } }));
+    proto.onKeyDown.call(m, enter);
+    expect(m.setOpen).toHaveBeenCalledWith(false);
+  });
+
+  it('Given nothing to peel, When Escape is pressed, Then both halves of the chart are told to close', () => {
+    const m = chart(null);
+    let toggles = 0;
+    offs.push(bus.on('ui:toggle-galaxy', () => void toggles++));
+    proto.onKeyDown.call(m, { ...enter, code: 'Escape', key: 'Escape' });
+    expect(toggles).toBe(1);
   });
 });

@@ -378,7 +378,7 @@ export class StarMap implements GameModule {
    */
   private fuelKey(distanceLy: number, sel?: { id: string; distanceLy: number }): string {
     const g = sel ? this.gateFor(sel) : undefined;
-    const gate = g === undefined ? '' : g.ok ? 'ok' : g.text;
+    const gate = g === undefined ? '' : g.ok ? `ok${g.warning?.text ?? ''}` : g.text;
     const p = this.propellantSource?.() ?? null;
     if (!p) return `-|${gate}`;
     const row = jumpPropellantRow(p, distanceLy);
@@ -443,6 +443,9 @@ export class StarMap implements GameModule {
     // out must stop eating clicks the instant you dismiss it.
     this.root?.classList.toggle('is-live', open);
     if (open) {
+      // [v5] What is known of a system may have grown since the panels were filled.
+      this.lastInfoKey = '';
+      this.lastConfirmKey = '';
       // The chart is a pointer instrument; flying with a locked pointer and a
       // hidden cursor makes it unusable.
       if (document.pointerLockElement) document.exitPointerLock();
@@ -1193,6 +1196,7 @@ export class StarMap implements GameModule {
           const gate = this.gateFor({ id: sel.id, distanceLy: sel.distanceLy });
           this.setVal(this.confirmVals, 'hint', confirmHint(gate));
           this.confirmEl.classList.toggle('is-refused', gate !== undefined && !gate.ok);
+          this.confirmEl.classList.toggle('is-warned', gate?.ok === true && gate.warning !== undefined);
           this.setVal(
             this.confirmVals,
             'class',
@@ -1298,6 +1302,8 @@ export class StarMap implements GameModule {
       }
       return;
     }
+    const asked = (g: JumpGate | undefined): boolean => g?.ok === true && g.warning?.asked === true;
+    const wasAsked = asked(this.gateFor({ id: sel.id, distanceLy: sel.distanceLy }));
     bus.emit('nav:jump-requested', {
       systemId: sel.id,
       name: sel.name,
@@ -1311,7 +1317,8 @@ export class StarMap implements GameModule {
     // [v5] The gate said no: MapMode logs why (one line) and the chart stays
     // open for the pilot to pick a system in reach.
     const g = this.gateFor({ id: sel.id, distanceLy: sel.distanceLy });
-    if (g && !g.ok) {
+    // [v5] K6: or MapMode asked just now (no way back): the chart stays for the answer.
+    if ((!wasAsked && asked(g)) || (g && !g.ok)) {
       this.flashRefusal();
       return;
     }
@@ -1477,7 +1484,8 @@ export class StarMap implements GameModule {
         } else if (this.selectedId) {
           this.select(null);
         } else {
-          this.setOpen(false);
+          // As M: the camera's half (MapMode) must hear it too, or the pilot is left on a chart without panels.
+          bus.emit('ui:toggle-galaxy');
         }
         return;
       case 'Slash':
@@ -1598,7 +1606,8 @@ export function jumpCostCell(
  * lies under the chart — and the panel drops its [ENTER].
  */
 export function confirmHint(gate?: JumpGate): string {
-  return gate && !gate.ok ? gate.text : 'ENGAGE JUMP';
+  if (gate && !gate.ok) return gate.text;
+  return gate?.warning?.text ?? 'ENGAGE JUMP';
 }
 
 /** [v5-1b] Whether the footer offers ENTER ENGAGE: only where Enter would jump. */
@@ -2000,10 +2009,12 @@ html.os-map-recede canvas#gl {
   font-size: 9.5px; letter-spacing: 0.24em; color: var(--dim);
 }
 .os-sm-confirm .acts b { color: var(--cyan); font-weight: 400; margin-right: 8px; }
-.os-sm-confirm .acts i { flex: 1; }
+.os-sm-confirm .acts i { flex: 1; min-width: 28px; }
 .os-sm-confirm.is-refused .acts .enter { display: none; }
-.os-sm-confirm.is-refused .acts [data-v="hint"] { color: var(--warn); }
-.os-sm-confirm.is-flash.is-refused .acts [data-v="hint"] { animation: os-sm-flash 0.7s ease-out; }
+.os-sm-confirm.is-refused .acts [data-v="hint"],
+.os-sm-confirm.is-warned .acts [data-v="hint"] { color: var(--warn); }
+.os-sm-confirm.is-flash.is-refused .acts [data-v="hint"],
+.os-sm-confirm.is-flash.is-warned .acts [data-v="hint"] { animation: os-sm-flash 0.7s ease-out; }
 @keyframes os-sm-flash {
   0%, 50% { color: #05080a; background: var(--warn); box-shadow: 0 0 0 4px var(--warn); }
   25% { background: transparent; box-shadow: none; }

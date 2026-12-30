@@ -17,7 +17,7 @@ for sig.
 | 1 | [Strandet og udviklende](plan-1-stranded.md) ✅ — design: [DESIGN-1-stranded.md](DESIGN-1-stranded.md) | intet drev i et nyt spil (arvet drev for v4-saves), skibets tal udledt af det installerede, fortløbende spilletid, opskriftstabel, dele og ting, printeren (ekstra printer), BUILD og PARTS på ressourceskærmen, PRINT-rækker i HUD'en, hop-port med rækkevidde, save-format 3, tre småting fra v4's slutreview | v4 |
 | 1b | Vejvisning ✅ — design og bevis: [DESIGN-1b-signposts.md](DESIGN-1b-signposts.md), [proof-1b](proof-1b/PROOF.md) | mål-linje på ressourceskærmen, grund på et afvist hop, ETA til et bælte-felt | 1 |
 | 2 | [Steder](plan-2-sites.md) ✅ — design: [DESIGN-2-sites.md](DESIGN-2-sites.md); bevis: [proof-2](proof-2/PROOF.md) | vrag og udpost; scanning, bjærgning; `L` lander ved udposten; CORE skal findes, og drevet kræver den; save-format 4 | 1 |
-| 3 | Viden skal opdages | kortet og systemet viser kun det sete | 2 |
+| 3 | [Viden skal opdages](plan-3-knowledge.md) ✅ — design: [DESIGN-3-knowledge.md](DESIGN-3-knowledge.md); bevis: [proof-3](proof-3/PROOF.md) | kort og HUD viser kun det sete; advarsel før et hop uden vej tilbage; save-format 5 | 2 |
 | 4 | Noget arbejder for dronen | minedrone i bæltet | 3 |
 | 5 | Balance | tallene lægges fast for "et par aftener"; formattrin, hvis en pris, en tid eller et loft ændres (D57) | 4 |
 
@@ -38,6 +38,13 @@ for sig.
   printeren, beholdes og bygges færdigt til den gamle pris (D65).
 - Save-format 4: ældre saves løftes ved indlæsning. Server og klient udrulles sammen; databasen er
   uændret (D65).
+- Kør ikke en ældre fane ved siden af den nye.
+
+## Til release notes (delplan 3)
+
+- Kortet viser kun det, dronen har set. Gamle saves beholder det, deres logbog husker (D67).
+- Save-format 5: ældre saves løftes ved indlæsning. Server og klient udrulles sammen; databasen er
+  uændret (D67).
 - Kør ikke en ældre fane ved siden af den nye.
 
 ## Rettet i slutreviewets rettelsesrunde
