@@ -1,0 +1,8 @@
+v4 format 2 saveId kept later; continued: {"system":"Fyss","play":2,"drive":true,"fuel":12000,"knowsDrone":true,"drones":0}
+v4 saved here: format 6 same game true revision 1 -> 2 builds [{"recipe":"drone","remainingS":239.67499999999998}] drones [] 
+v5-foer-delplan-2 format 3 saveId kept later; continued: {"system":"Fyss","play":13,"drive":false,"fuel":12000,"knowsDrone":true,"drones":0}
+v5-foer-delplan-2 saved here: format 6 same game true revision 1 -> 2 builds [{"recipe":"drone","remainingS":239.67510000002383}] drones [] 
+v5-delplan-2 format 4 saveId kept later; continued: {"system":"Fyss","play":13,"drive":false,"fuel":12000,"knowsDrone":true,"drones":0}
+v5-delplan-2 saved here: format 6 same game true revision 1 -> 2 builds [{"recipe":"drone","remainingS":239.6748000000119}] drones [] 
+v5-delplan-3 format 5 saveId kept later; continued: {"system":"Fyss","play":6,"drive":false,"fuel":12000,"knowsDrone":true,"drones":0}
+v5-delplan-3 saved here: format 6 same game true revision 1 -> 2 builds [{"recipe":"drone","remainingS":239.6748000000119}] drones [] 

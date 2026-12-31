@@ -18,7 +18,7 @@ for sig.
 | 1b | Vejvisning ✅ — design og bevis: [DESIGN-1b-signposts.md](DESIGN-1b-signposts.md), [proof-1b](proof-1b/PROOF.md) | mål-linje på ressourceskærmen, grund på et afvist hop, ETA til et bælte-felt | 1 |
 | 2 | [Steder](plan-2-sites.md) ✅ — design: [DESIGN-2-sites.md](DESIGN-2-sites.md); bevis: [proof-2](proof-2/PROOF.md) | vrag og udpost; scanning, bjærgning; `L` lander ved udposten; CORE skal findes, og drevet kræver den; save-format 4 | 1 |
 | 3 | [Viden skal opdages](plan-3-knowledge.md) ✅ — design: [DESIGN-3-knowledge.md](DESIGN-3-knowledge.md); bevis: [proof-3](proof-3/PROOF.md) | kort og HUD viser kun det sete; advarsel før et hop uden vej tilbage; save-format 5 | 2 |
-| 4 | Noget arbejder for dronen | minedrone i bæltet | 3 |
+| 4 | [Noget arbejder for dronen](plan-4-drone.md) ✅ — design: [DESIGN-4-drone.md](DESIGN-4-drone.md); bevis: [proof-4](proof-4/PROOF.md) | minedroner i bæltet: print, sæt ud, hent med `B`, pak ned, højst fire; de arbejder på spilletid, også i et andet system; save-format 6 | 3 |
 | 5 | Balance | tallene lægges fast for "et par aftener"; formattrin, hvis en pris, en tid eller et loft ændres (D57) | 4 |
 
 **Rækkefølge:** hver delplan skrives først, når den forrige er landet, på den faktiske kode.
@@ -45,6 +45,13 @@ for sig.
 - Kortet viser kun det, dronen har set. Gamle saves beholder det, deres logbog husker (D67).
 - Save-format 5: ældre saves løftes ved indlæsning. Server og klient udrulles sammen; databasen er
   uændret (D67).
+- Kør ikke en ældre fane ved siden af den nye.
+
+## Til release notes (delplan 4)
+
+- Ny opskrift, MINING DRONE, kendt fra start. Gamle saves får den med, men ingen droner (D71).
+- Save-format 6: ældre saves løftes ved indlæsning. Server og klient udrulles sammen; databasen er
+  uændret (D71).
 - Kør ikke en ældre fane ved siden af den nye.
 
 ## Rettet i slutreviewets rettelsesrunde
