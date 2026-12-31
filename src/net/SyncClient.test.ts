@@ -2689,7 +2689,7 @@ describe('Review fix I1 (plan 6 task 1) — a pending resolve across the format 
 
   const UNUSABLE: Array<[string, () => Record<string, unknown>, 'invalid' | 'newer-build']> = [
     ['garbage (saveId and revision, nothing else readable)', () => ({ saveId: GAME_X, revision: 9, junk: true }), 'invalid'],
-    ['a newer format (6)', () => ({ ...save({ revision: 9 }), format: 6 }), 'newer-build'],
+    ['a newer format (7)', () => ({ ...save({ revision: 9 }), format: 7 }), 'newer-build'],
   ];
 
   it.each(UNUSABLE)(
@@ -2930,23 +2930,23 @@ describe('Review fix M-2 (plan 6) — KEEP THIS across games: a result that is t
   );
 });
 
-// What UPGRADES[2] to UPGRADES[4] make of a format 2 save of the golden game — format 5
+// What UPGRADES[2] to UPGRADES[5] make of a format 2 save of the golden game — format 6
 // with the lifts' defaults, nothing else changed (no second parse).
 function liftedToCurrent<T extends object>(s: T): T {
   const o = s as Record<string, unknown> & { savedAt: object; player: object; ship: object; world: object };
   return {
     ...o,
-    format: 5,
+    format: 6,
     player: { ...o.player, known: knownInFixture() },
     savedAt: { ...o.savedAt, playSeconds: 0 },
     ship: {
       ...o.ship,
       installed: { 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 },
       inheritedDrive: true,
-      parts: { frame: 0, circuit: 0, coil: 0, core: 0 },
-      knownRecipes: ['frame', 'circuit', 'coil', 'cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive'],
+      parts: { frame: 0, circuit: 0, coil: 0, core: 0, drone: 0 },
+      knownRecipes: ['frame', 'circuit', 'coil', 'drone', 'cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive'],
       builds: [],
     },
-    world: { ...o.world, sites: [] },
+    world: { ...o.world, sites: [], drones: [] },
   } as unknown as T;
 }

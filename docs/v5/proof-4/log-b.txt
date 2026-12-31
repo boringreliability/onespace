@@ -1,0 +1,125 @@
+  11 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+  11 s        · CRUISE — SPOOLING
+  11 s        · CRUISE ENGAGED
+  64 s        · SOI — CADASTRE 55 — SHKYSTRESK
+ 121 s        · ORBIT — BELT · FYSS 398
+ 121 s        · CRUISE DISENGAGED
+ 121 s        · [site] seen
+ 121 s        · UNKNOWN CONTACT — TAB TO TARGET
+ 128 s  strålen: metal
+ 128 s  [stillet] lastrum: {"drone":4}
+ 128 s  sten ast:gx-1mwhji--377.-3.266.1:398:6 {"ice":156,"metal":4428,"silicate":660,"rare":54}
+ 129 s        · APPROACH — ASTEROID 398-6
+ 129 s        · TIME ×10 — AUTOPILOT
+ 152 s        · TIME ×1
+ 181 s        · PARKED · 0.3 KM — B TO MINE
+ 187 s  [billede] d1-4-ved-stenen
+ 188 s        · DRONE 1 SET OUT · METAL
+ 191 s  [billede] d1-5-udsat-med-straale
+ 191 s  {"play":403.43289999994454,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":33.3,"status":"mining","place":"BELT · Fyss 398","here":true}],"hold":{"ice":0,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":3}}
+ 195 s  strålen: rare
+ 197 s  sten ast:gx-1mwhji--377.-3.266.1:398:9 {"ice":5342,"metal":1926,"silicate":131,"rare":156}
+ 198 s        · APPROACH — ASTEROID 398-9
+ 198 s        · TIME ×10 — AUTOPILOT
+ 208 s        · TIME ×1
+ 237 s        · PARKED · 0.3 KM — B TO MINE
+ 244 s        · DRONE 2 SET OUT · RARE
+ 248 s  strålen: ice
+ 248 s  sten ast:gx-1mwhji--377.-3.266.1:398:3 {"ice":7948,"metal":37705,"silicate":13,"rare":1167}
+ 249 s        · APPROACH — ASTEROID 398-3
+ 249 s        · TIME ×10 — AUTOPILOT
+ 266 s        · TIME ×1
+ 295 s        · PARKED · 0.3 KM — B TO MINE
+ 301 s        · DRONE 3 SET OUT · ICE
+ 305 s  mål body:Fyss I
+ 309 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 309 s        · CRUISE — SPOOLING
+ 309 s        · CRUISE ENGAGED
+ 337 s        · SOI — FYSS I
+ 343 s        · ORBIT — FYSS I
+ 343 s        · CRUISE DISENGAGED
+ 347 s        · TIME ×10
+ 347 s        · TIME ×100
+ 367 s        · DRONE 1 FULL — 24 000 KG METAL
+ 371 s        · DRONE 3 FULL — 24 000 KG ICE
+ 371 s        · DRONE 2 — NO RARE LEFT IN THE FIELD
+ 372 s  {"play":3223.6059666655888,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":24000,"status":"full","place":"BELT · Fyss 398","here":true},{"id":"drone:2","name":"DRONE 2","resource":"rare","storeKg":2649,"status":"empty","place":"BELT · Fyss 398","here":true},{"id":"drone:3","name":"DRONE 3","resource":"ice","storeKg":24000,"status":"full","place":"BELT · Fyss 398","here":true}],"hold":{"ice":0,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":1}}
+ 375 s  mål drone:1
+ 379 s        · TIME ×10
+ 379 s        · TIME ×1
+ 379 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 379 s        · CRUISE — SPOOLING
+ 379 s        · CRUISE ENGAGED
+ 392 s        · SOI — CADASTRE 55 — SHKYSTRESK
+ 459 s        · ORBIT — BELT · FYSS 398
+ 459 s        · CRUISE DISENGAGED
+ 469 s  strålen: silicate
+ 472 s  sten ast:gx-1mwhji--377.-3.266.1:398:7 {"ice":1234,"metal":0,"silicate":6775,"rare":0}
+ 473 s        · APPROACH — ASTEROID 398-7
+ 473 s        · TIME ×10 — AUTOPILOT
+ 500 s        · TIME ×1
+ 530 s        · PARKED · 0.3 KM — B TO MINE
+ 536 s        · DRONE 4 SET OUT · SILICATE
+ 540 s  [billede] d8-0-fjerde
+ 544 s  [billede] d4-tre-tilstande-fire-droner
+ 544 s  {"play":3639.459366664814,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":24000,"status":"full","place":"BELT · Fyss 398","here":true},{"id":"drone:2","name":"DRONE 2","resource":"rare","storeKg":2649,"status":"empty","place":"BELT · Fyss 398","here":true},{"id":"drone:3","name":"DRONE 3","resource":"ice","storeKg":24000,"status":"full","place":"BELT · Fyss 398","here":true},{"id":"drone:4","name":"DRONE 4","resource":"silicate","storeKg":45.4,"status":"mining","place":"BELT · Fyss 398","here":true}],"hold":{"ice":0,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":0}}
+ 546 s  [billede] d8-1-systemkort
+ 547 s  [stillet] lastrum: {"frame":2,"circuit":2,"coil":1}
+ 551 s  [billede] d8-2-femte-foer
+ 552 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 552 s        · 4 DRONES AT MOST
+ 552 s  [billede] d8-3-femte-afvist
+ 553 s  [stillet] lastrum: {}
+ 554 s        · APPROACH — DRONE 4
+ 554 s        · PARKED · 0.3 KM — B TO COLLECT
+ 561 s  [billede] d5-1-bekraeftelse
+ 561 s  [billede] d5-2-pakket
+ 561 s        · DRONE 4 PACKED DOWN · 119 KG SILICATE LEFT BEHIND
+ 562 s  {"play":3647.470666664775,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":24000,"status":"full","place":"BELT · Fyss 398","here":true},{"id":"drone:2","name":"DRONE 2","resource":"rare","storeKg":2649,"status":"empty","place":"BELT · Fyss 398","here":true},{"id":"drone:3","name":"DRONE 3","resource":"ice","storeKg":24000,"status":"full","place":"BELT · Fyss 398","here":true}],"hold":{"ice":0,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":1}}
+ 562 s  [stillet] JUMP DRIVE installeret og tanken fyldt
+ 566 s        · APPROACH — DRONE 3
+ 566 s        · TIME ×10 — AUTOPILOT
+ 584 s        · TIME ×1
+ 613 s        · PARKED · 0.3 KM — B TO COLLECT
+ 623 s        · COLLECTED · 6 220 KG ICE · 17 780 KG LEFT IN THE DRONE
+ 623 s  {"play":3878.756466664775,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":24000,"status":"full","place":"BELT · Fyss 398","here":true},{"id":"drone:2","name":"DRONE 2","resource":"rare","storeKg":2649,"status":"empty","place":"BELT · Fyss 398","here":true},{"id":"drone:3","name":"DRONE 3","resource":"ice","storeKg":17801.7,"status":"mining","place":"BELT · Fyss 398","here":true}],"hold":{"ice":6220,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":1}}
+ 631 s  [billede] d5-3-galaksekort
+ 634 s  [billede] d5-3-hop
+ 634 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 634 s        · STELLAR CHART ONLINE
+ 634 s        · CHART — GALACTIC · DRAG TO ORBIT · WHEEL TO ZOOM · CLICK A SYSTEM
+ 634 s        · COURSE PLOTTED: SKRUZVIR MARGIN
+ 634 s        · CHART STOWED
+ 634 s        · JUMP AUTHORISED — Skruzvir Margin
+ 634 s        · JUMP DRIVE SPOOLING — SKRUZVIR MARGIN
+ 634 s        · WARP
+ 636 s        · LOGGED — SKRUZVIR MARGIN
+ 636 s        · ARRIVED — SKRUZVIR MARGIN
+ 642 s  HOP: Fyss -> Skruzvir Margin
+ 643 s  [billede] d6-1-hernede-de-andre-arbejder
+ 644 s  {"play":3891.8409333314394,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":24000,"status":"full","place":"BELT · Fyss 398","here":false},{"id":"drone:2","name":"DRONE 2","resource":"rare","storeKg":2649,"status":"empty","place":"BELT · Fyss 398","here":false},{"id":"drone:3","name":"DRONE 3","resource":"ice","storeKg":17932.6,"status":"mining","place":"BELT · Fyss 398","here":false}],"hold":{"ice":6220,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":1}}
+ 651 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 651 s        · CRUISE — SPOOLING
+ 651 s        · CRUISE ENGAGED
+ 698 s        · ORBIT — BELT · SKRUZVIR MARGIN 192
+ 698 s        · CRUISE DISENGAGED
+ 706 s  strålen: ice
+ 706 s  sten ast:gx-1mwhji--377.-3.266.0:192:6 {"ice":589,"metal":737,"silicate":4052,"rare":49}
+ 707 s        · APPROACH — ASTEROID 192-6
+ 707 s        · TIME ×10 — AUTOPILOT
+ 720 s        · TIME ×1
+ 749 s        · PARKED · 0.3 KM — B TO MINE
+ 755 s  [billede] d5-4-foer-udsaetning
+ 755 s        · DRONE 4 SET OUT · ICE
+ 760 s  [billede] d5-5-ude-i-nyt-system
+ 768 s  {"play":4131.896933331002,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":24000,"status":"full","place":"BELT · Fyss 398","here":false},{"id":"drone:2","name":"DRONE 2","resource":"rare","storeKg":2649,"status":"empty","place":"BELT · Fyss 398","here":false},{"id":"drone:3","name":"DRONE 3","resource":"ice","storeKg":20333.2,"status":"mining","place":"BELT · Fyss 398","here":false},{"id":"drone:4","name":"DRONE 4","resource":"ice","storeKg":128.4,"status":"mining","place":"BELT · Skruzvir Margin 192","here":true}],"hold":{"ice":6220,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":0}}
+ 768 s  [stillet] tanken fyldt til hjemturen
+ 776 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 776 s        · STELLAR CHART ONLINE
+ 776 s        · CHART — GALACTIC · DRAG TO ORBIT · WHEEL TO ZOOM · CLICK A SYSTEM
+ 776 s        · SELECT A SYSTEM ON THE CHART — M
+ 776 s        · SELECT A SYSTEM ON THE CHART — M
+ 897 s  [billede] STUCK
+ 897 s  FEJL home {"target":"ast:gx-1mwhji--377.-3.266.0:192:6","targets":[],"lead":null,"parent":null,"grounded":false,"altKm":null,"speed":15.783846638827725,"fuel":19999.99999998643,"frac":0.9999999999993215,"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":0},"known":["frame","circuit","coil","drone","cargo-bay","tank-section","beam-emitter","printer","jump-drive"],"busy":false,"auto":null,"integrity":null,"drive":true,"play":4133.656533331038,"system":"Skruzvir Margin"}
+ 897 s  [billede] fejl
+ 897 s  fejl i konsollen: ["Failed to load resource: the server responded with a status of 500 (Internal Server Error)"]

@@ -1,0 +1,244 @@
+   3 s  {"target":null,"targets":[],"lead":{"step":"belt"},"wreck":{"id":"wreck:gx-1mwhji--377.-3.266.1:0","field":398,"km":23362191.65383022},"outpost":{"id":"outpost:gx-1mwhji--377.-3.266.1:0","body":"Vhessvaem b","km":57068200.25505244},"parent":"Remit 31 / Fyss","grounded":false,"altKm":4343.758310887767,"speed":4.957002034734266,"fuel":12000,"frac":0.6,"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":0},"known":["frame","circuit","coil","drone","cargo-bay","tank-section","beam-emitter","printer","jump-drive"],"busy":false,"auto":null,"integrity":null,"drive":false,"play":3.0306666666666593,"system":"Fyss"}
+   3 s  [billede] start
+   5 s  [billede] maal-baelte
+   7 s  [billede] kort-foer-baelte
+  10 s  [billede] kort-baelte-valgt
+  16 s  [billede] cruise-til-baelte
+  16 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+  16 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+  16 s        · CRUISE — SPOOLING
+  16 s        · CRUISE ENGAGED
+  70 s        · SOI — CADASTRE 55 — SHKYSTRESK
+ 126 s        · ORBIT — BELT · FYSS 398
+ 126 s        · CRUISE DISENGAGED
+ 126 s        · [site] seen
+ 126 s        · UNKNOWN CONTACT — TAB TO TARGET
+ 129 s  [billede] kontakt
+ 130 s  [billede] maal-kontakt
+ 133 s  [billede] kort-kontakt
+ 135 s  [billede] kontakt-maalet
+ 135 s  target wreck:gx-1mwhji--377.-3.266.1:0 102.63552787980251
+ 135 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 135 s        · APPROACH — UNKNOWN CONTACT
+ 135 s        · TIME ×10 — AUTOPILOT
+ 155 s        · TIME ×1
+ 178 s  [billede] ved-vraget
+ 182 s        · SWEEPING — WRECK — FYSS BELT
+ 182 s        · LOGGED — WRECK — FYSS BELT
+ 182 s        · [site] read
+ 182 s        · LAST CONTACT — VHESSVAEM B · SCAN THAT WORLD
+ 182 s  [billede] vrag-scannet
+ 184 s  [billede] maal-klode
+ 186 s  [billede] kort-sidste-kontakt
+ 194 s  [billede] bjaerger
+ 194 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 194 s        · PARKED · 0.3 KM — B TO SALVAGE
+ 207 s        · [site] salvaged
+ 207 s        · SALVAGED — PARTS ABOARD
+ 208 s  [billede] bjaerget
+ 209 s  [billede] last-efter-bjaergning
+ 211 s        · ALREADY SALVAGED
+ 211 s  [billede] allerede-bjaerget
+ 212 s  rock ast:gx-1mwhji--377.-3.266.1:398:4 {"ice":6124,"rare":8,"metal":3121,"silicate":295}
+ 212 s        · APPROACH — ASTEROID 398-4
+ 212 s        · TIME ×10 — AUTOPILOT
+ 225 s        · TIME ×1
+ 254 s  beam rare -> rare
+ 254 s        · MINED · 8 KG RARE — RARE DEPLETED
+ 255 s  [billede] miner-rare
+ 258 s  beam silicate -> silicate
+ 260 s        · PARKED · 0.3 KM — B TO MINE
+ 260 s        · MINED · 295 KG SILICATE — SILICATE DEPLETED
+ 260 s  [billede] miner-silicate
+ 264 s  beam metal -> metal
+ 284 s        · MINED · 3 000 KG METAL
+ 284 s  [billede] miner-metal
+ 287 s  beam ice -> ice
+ 311 s        · MINED · 3 577 KG ICE — HOLD FULL
+ 311 s  [billede] miner-ice
+ 321 s        · REFINED · 2 862 KG PROPELLANT
+ 321 s  got {"rare":8,"silicate":295,"metal":3000,"ice":3577} hold {"ice":0,"metal":3000,"silicate":295,"rare":8,"free":3577} fuel 14692.739688866983
+ 321 s  rock ast:gx-1mwhji--377.-3.266.1:398:11 {"ice":591,"rare":26,"metal":3815,"silicate":759}
+ 322 s        · APPROACH — ASTEROID 398-11
+ 322 s        · TIME ×10 — AUTOPILOT
+ 335 s        · TIME ×1
+ 364 s  beam rare -> rare
+ 364 s        · MINED · 26 KG RARE — RARE DEPLETED
+ 368 s  beam silicate -> silicate
+ 373 s        · PARKED · 0.3 KM — B TO MINE
+ 373 s        · MINED · 759 KG SILICATE — SILICATE DEPLETED
+ 376 s  beam ice -> ice
+ 380 s        · MINED · 591 KG ICE — ICE DEPLETED
+ 389 s        · REFINED · 473 KG PROPELLANT
+ 389 s  got {"rare":34,"silicate":1054,"metal":3000,"ice":4168} hold {"ice":0,"metal":3000,"silicate":1054,"rare":34,"free":2792} fuel 15142.888428672495
+ 392 s  rock ast:gx-1mwhji--377.-3.266.1:398:12 {"ice":2073,"rare":75,"metal":12238,"silicate":1744}
+ 392 s        · APPROACH — ASTEROID 398-12
+ 392 s        · TIME ×10 — AUTOPILOT
+ 408 s        · TIME ×1
+ 437 s  beam rare -> rare
+ 438 s        · MINED · 75 KG RARE — RARE DEPLETED
+ 441 s  beam ice -> ice
+ 454 s        · PARKED · 0.3 KM — B TO MINE
+ 454 s        · MINED · 2 000 KG ICE
+ 464 s        · REFINED · 1 600 KG PROPELLANT
+ 464 s  got {"rare":109,"silicate":1054,"metal":3000,"ice":6168} hold {"ice":0,"metal":3000,"silicate":1054,"rare":109,"free":2717} fuel 16719.29102577749
+ 465 s  rock ast:gx-1mwhji--377.-3.266.1:398:0 {"ice":7522,"rare":242,"metal":2004,"silicate":2651}
+ 465 s        · APPROACH — ASTEROID 398-0
+ 465 s        · TIME ×10 — AUTOPILOT
+ 478 s        · TIME ×1
+ 506 s  beam rare -> rare
+ 508 s        · MINED · 242 KG RARE — RARE DEPLETED
+ 508 s  got {"rare":351,"silicate":1054,"metal":3000,"ice":6168} hold {"ice":0,"metal":3000,"silicate":1054,"rare":351,"free":2475} fuel 16698.871352357324
+ 513 s        · PARKED · 0.3 KM — B TO MINE
+ 514 s  [billede] raastoffer-samlet
+ 517 s  [billede] kort-klode-valgt
+ 518 s  target body:Vhessvaem b
+ 522 s  [billede] cruise-til-kloden
+ 522 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 522 s        · CRUISE — SPOOLING
+ 522 s        · CRUISE ENGAGED
+ 536 s        · SOI — VHESSVAEM
+ 553 s        · SOI — VHESSVAEM B
+ 557 s        · ORBIT — VHESSVAEM B
+ 557 s        · CRUISE DISENGAGED
+ 560 s  [billede] ved-kloden
+ 564 s        · SWEEPING — VHESSVAEM B
+ 564 s        · LOGGED — VHESSVAEM B
+ 564 s        · [site] found
+ 564 s        · OUTPOST FOUND — VHESSVAEM B · L TO LAND THERE
+ 564 s  [billede] udpost-fundet
+ 565 s  [billede] maal-udpost
+ 568 s  [billede] kort-udpost
+ 578 s  [billede] landing
+ 578 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 578 s        · FLIGHT ASSIST OFF — NEWTONIAN
+ 578 s        · AUTOPILOT ENGAGED — LANDING AT THE OUTPOST VHESSVAEM B
+ 578 s        · TIME ×10 — AUTOPILOT
+ 578 s        · BUILT · CIRCUIT
+ 578 s        · AUTOPILOT — SUICIDE BURN
+ 593 s        · TIME ×1
+ 650 s        · AUTOPILOT — FINAL DESCENT
+ 678 s        · TOUCHDOWN — CLEAN · 0.8 M/S
+ 678 s        · LOGGED — VHESSVAEM B — SURFACE
+ 678 s        · FLIGHT ASSIST ENGAGED
+ 678 s        · AUTOPILOT OFF — LANDED
+ 690 s  [billede] landet
+ 690 s  landed 299 m from the outpost
+ 694 s        · SWEEPING — OUTPOST — VHESSVAEM B
+ 694 s        · LOGGED — OUTPOST — VHESSVAEM B
+ 694 s        · [site] learned
+ 694 s        · LEARNED — CORE · THE PRINTER CAN BUILD IT
+ 694 s  [billede] core-laert
+ 694 s  known frame circuit coil core drone cargo-bay tank-section beam-emitter printer jump-drive
+ 695 s  [billede] maal-efter-laering
+ 696 s  time x100
+ 697 s        · TIME ×10
+ 697 s        · TIME ×100
+ 697 s        · TIME ×10
+ 697 s        · TIME ×1
+ 701 s  time x100
+ 702 s        · TIME ×10
+ 702 s        · TIME ×100
+ 702 s        · BUILT · CIRCUIT
+ 703 s        · TIME ×10
+ 703 s        · TIME ×1
+ 708 s  time x100
+ 708 s        · TIME ×10
+ 708 s        · TIME ×100
+ 709 s        · BUILT · CIRCUIT
+ 709 s        · TIME ×10
+ 709 s        · TIME ×1
+ 709 s  2 circuit: {"frame":2,"circuit":4,"coil":0,"core":0,"drone":0}
+ 714 s  time x100
+ 715 s        · TIME ×10
+ 715 s        · TIME ×100
+ 715 s        · BUILT · COIL
+ 716 s        · TIME ×10
+ 716 s        · TIME ×1
+ 721 s  time x100
+ 721 s        · TIME ×10
+ 721 s        · TIME ×100
+ 722 s        · BUILT · COIL
+ 722 s        · TIME ×10
+ 722 s        · TIME ×1
+ 727 s  time x100
+ 728 s        · TIME ×10
+ 728 s        · TIME ×100
+ 728 s        · BUILT · COIL
+ 729 s        · TIME ×10
+ 729 s        · TIME ×1
+ 734 s  time x100
+ 734 s        · TIME ×10
+ 734 s        · TIME ×100
+ 735 s        · BUILT · COIL
+ 735 s        · TIME ×10
+ 735 s        · TIME ×1
+ 735 s  4 coil: {"frame":2,"circuit":4,"coil":4,"core":0,"drone":0}
+ 740 s  time x100
+ 740 s        · TIME ×10
+ 740 s        · TIME ×100
+ 740 s        · BUILT · FRAME
+ 741 s        · TIME ×10
+ 741 s        · TIME ×1
+ 745 s  time x100
+ 746 s        · TIME ×10
+ 746 s        · TIME ×100
+ 746 s        · BUILT · FRAME
+ 746 s        · TIME ×10
+ 746 s        · TIME ×1
+ 751 s  time x100
+ 752 s        · TIME ×10
+ 752 s        · TIME ×100
+ 752 s        · BUILT · FRAME
+ 752 s        · TIME ×10
+ 752 s        · TIME ×1
+ 757 s  time x100
+ 757 s        · TIME ×10
+ 757 s        · TIME ×100
+ 757 s        · BUILT · FRAME
+ 758 s        · TIME ×10
+ 758 s        · TIME ×1
+ 758 s  4 frame: {"frame":6,"circuit":4,"coil":4,"core":0,"drone":0}
+ 761 s  [billede] maal-core-0-1
+ 763 s  time x100
+ 763 s        · TIME ×10
+ 763 s        · TIME ×100
+ 764 s        · BUILT · CORE
+ 764 s        · TIME ×10
+ 764 s        · TIME ×1
+ 766 s  [billede] core-1-1
+ 771 s  [billede] drev-klar
+ 773 s  time x100
+ 773 s        · TIME ×10
+ 773 s        · TIME ×100
+ 779 s        · BUILT · JUMP DRIVE
+ 779 s        · LOGGED — JUMP DRIVE BUILT
+ 779 s        · TIME ×10
+ 779 s        · TIME ×1
+ 780 s  [billede] drev-bygget
+ 780 s        · FLIGHT ASSIST OFF — NEWTONIAN
+ 780 s        · AUTOPILOT ENGAGED — TO ORBIT
+ 781 s        · AIRBORNE
+ 784 s        · AUTOPILOT — ASCENT
+ 791 s        · TIME ×10 — AUTOPILOT
+ 812 s        · AUTOPILOT — CIRCULARISING
+ 812 s        · FLIGHT ASSIST ENGAGED
+ 812 s        · AUTOPILOT OFF — ORBIT VHESSVAEM B
+ 812 s        · TIME ×1
+ 812 s  [billede] i-kredsloeb
+ 820 s  [billede] galaksekort
+ 823 s  [billede] hop
+ 823 s  nearest system: Skruzvir Margin
+ 823 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 823 s        · STELLAR CHART ONLINE
+ 823 s        · CHART — GALACTIC · DRAG TO ORBIT · WHEEL TO ZOOM · CLICK A SYSTEM
+ 823 s        · COURSE PLOTTED: SKRUZVIR MARGIN
+ 823 s        · CHART STOWED
+ 823 s        · JUMP AUTHORISED — Skruzvir Margin
+ 823 s        · JUMP DRIVE SPOOLING — SKRUZVIR MARGIN
+ 823 s        · WARP
+ 825 s        · LOGGED — SKRUZVIR MARGIN
+ 825 s        · ARRIVED — SKRUZVIR MARGIN
+ 831 s  [billede] nyt-system
+ 831 s  FIRST JUMP: Fyss -> Skruzvir Margin
+ 831 s  errors ["Failed to load resource: the server responded with a status of 500 (Internal Server Error)"]

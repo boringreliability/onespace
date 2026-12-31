@@ -12,6 +12,7 @@ import type { GameScale, PlanetSpec, StarSystemSpec, GalaxySpec, ScanResult } fr
 import type { PropellantAction } from '@/ship/travelCost';
 import type { BuildAction, BuildResult, CargoAction, CargoResult } from '@/ship/cargo';
 import type { Resource } from '@/gen/belt';
+import type { DroneAction } from '@/ship/drone';
 import type { PrintId } from '@/ship/recipes';
 import type { ExtractionEnd } from '@/game/extraction';
 
@@ -106,6 +107,8 @@ export interface GameEvents {
    * in the hold (zeros for none); `teaches`: the recipe the ship learned there, or null.
    */
   'site:action': SiteAction;
+  /** [v5] Sub-plan 4: a mine drone was set out, collected from or packed down, or its work was booked (game/Drones.ts). */
+  'drone:action': DroneAction;
   /** [v5] A build is done: a thing is installed, or a part lies in the hold (Printer.settle). */
   'build:finished': { recipe: PrintId };
 
@@ -117,10 +120,10 @@ export interface GameEvents {
   'mining:ended': { asteroidId: string; resource: Resource; minedKg: number; end: ExtractionEnd };
   /** [v4-mining] Plan 5: the last bite emptied a rock; emitted once, in the frame of that bite. */
   'asteroid:destroyed': { asteroidId: string };
-  /** [v4-mining] Plan 5: a refine (U), repair (N) or [v5] a wreck's salvage (B) began, in the frame of the accepted press. */
-  'action:started': { kind: 'refine' | 'repair' | 'salvage' };
+  /** [v4-mining] Plan 5: a refine (U), repair (N) or [v5] a wreck's salvage or a drone's unloading (B) began, in the frame of the accepted press. */
+  'action:started': { kind: 'refine' | 'repair' | 'salvage' | 'haul' };
   /** [v4-mining] Plan 5: exactly once per `action:started`, except that `Mining.dispose()` mid-action emits none; `ok` false on every abort or refused completion. */
-  'action:ended': { kind: 'refine' | 'repair' | 'salvage'; ok: boolean };
+  'action:ended': { kind: 'refine' | 'repair' | 'salvage' | 'haul'; ok: boolean };
 
   /** The star map's open transition started/ended. Flight input should stand down. */
   'ui:map-opened': void;

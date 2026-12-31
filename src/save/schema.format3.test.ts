@@ -22,6 +22,7 @@ import v2golden from './fixtures/v2-golden.json';
 import v2long from './fixtures/v2-long-checkpoint.json';
 import { migrate } from './migrate';
 import * as schemaModule from './schema';
+import { PRINT_IDS } from '@/ship/recipes';
 import { PRINT_IDS_V3 } from './schema';
 import { knownInFixture } from './testing/currentSave';
 
@@ -121,24 +122,24 @@ function expectInvalid(s: unknown): void {
   expect(v3Schema().safeParse(structuredClone(s)).success).toBe(false);
 }
 
-describe('save format 3 — frozen, read by migrate and lifted to format 5', () => {
+describe('save format 3 — frozen, read by migrate and lifted to format 6', () => {
   it('Given the schema module, Then CURRENT_FORMAT is 5 and SaveV3Schema is exported beside SaveV1Schema and SaveV2Schema', () => {
-    expect(schemaModule.CURRENT_FORMAT).toBe(5);
+    expect(schemaModule.CURRENT_FORMAT).toBe(6);
     expect(v3Schema()).toBeDefined();
     expect(schemaModule.SaveV1Schema).toBeDefined();
     expect(schemaModule.SaveV2Schema).toBeDefined();
   });
 
-  it('Given a format 3 save with 1 FRAME, 1 CARGO BAY installed, a build running and a build entry, When migrated, Then it is accepted (migratedFrom 3) and lifted: format 5, no CORE, no sites, what its log remembers, nothing else changed', () => {
+  it('Given a format 3 save with 1 FRAME, 1 CARGO BAY installed, a build running and a build entry, When migrated, Then it is accepted (migratedFrom 3) and lifted: format 6, no CORE, no sites, what its log remembers, nothing else changed', () => {
     const s = valid();
     expectAccepted(s);
     const r = migrate(structuredClone(s));
     expect(r.ok && r.save).toEqual({
       ...s,
-      format: 5,
+      format: 6,
       player: { ...(s as unknown as { player: object }).player, known: knownInFixture() },
-      ship: { ...s.ship, parts: { ...s.ship.parts, core: 0 } },
-      world: { ...(s.world as object), sites: [] },
+      ship: { ...s.ship, parts: { ...s.ship.parts, core: 0, drone: 0 }, knownRecipes: PRINT_IDS.filter((id) => id !== 'core') },
+      world: { ...(s.world as object), sites: [], drones: [] },
     });
   });
 

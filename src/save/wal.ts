@@ -48,7 +48,7 @@
  * dropped as before.
  */
 
-import { migrate } from './migrate';
+import { liftEntry5, migrate } from './migrate';
 import { ACTION_KINDS, ACTION_SOURCES, ActionEntrySchema, CURRENT_FORMAT, type ActionEntry, type Save } from './schema';
 
 export const WAL_KEY = 'onespace.wal.v1';
@@ -244,7 +244,7 @@ function readTagged(s: Storage | null): { snapshot: unknown | null; critical: Ta
   const critical: TaggedEntry[] = [];
   let newer = false;
   for (const c of loadEntries(s)?.critical ?? []) {
-    const r = ActionEntrySchema.safeParse(c.e);
+    const r = ActionEntrySchema.safeParse(liftEntry5(c.e));
     if (r.success) critical.push({ e: r.data, by: c.by, saveId: c.saveId ?? null });
     else if (isNewerEntry(c.e)) newer = true;
   }

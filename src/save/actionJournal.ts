@@ -6,6 +6,8 @@
  *  - `cargo:action` — only `result.ok`;
  *  - `build:action` — only `result.ok` [v5]: a build started or finished, a
  *    part thrown out (format 3);
+ *  - `drone:action` [v5]: a mine drone set out, collected from or packed down, and one
+ *    `work` entry per save for what it has mined since;
  *  - an emergency exit: `noteEmergency` on the paying code path (R13: the one
  *    source in the game; the `emergency:used` that follows is not logged
  *    twice). An `emergency:used` nobody noted is still logged from the bus;
@@ -74,6 +76,9 @@ export class ActionJournal {
       }),
       bus.on('site:action', (e) => {
         this.push('site', { site: e.site, mark: e.mark, partsIn: { ...e.partsIn }, teaches: e.teaches });
+      }),
+      bus.on('drone:action', (e) => {
+        this.push('drone', { act: e.act, drone: structuredClone(e.drone), mined: e.mined.map((m) => ({ ...m })), kg: e.kg });
       }),
       bus.on('emergency:used', (e) => {
         // R13: the paying code path noted it already (noteEmergency) — one entry, one seq.

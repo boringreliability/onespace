@@ -208,6 +208,7 @@ describe('the log texts', () => {
       'hold-full': 'HOLD FULL',
       depleted: 'DEPLETED',
       salvaged: 'ALREADY SALVAGED',
+      'store-empty': 'DRONE STORE EMPTY',
       // CargoResult
       'nothing-to-refine': 'NO ICE',
       'tank-full': 'TANK FULL',

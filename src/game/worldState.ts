@@ -50,6 +50,8 @@ export class WorldState {
   private readonly mined = new Map<string, Record<Resource, number>>();
   private readonly log: MinedEntry[] = [];
   private readonly sites = new Map<string, Set<SiteMark>>();
+  /** [v5] What the mine drones have taken: one growing entry per rock and resource. */
+  private readonly drained = new Map<string, MinedEntry & { kg: number; orbitSeconds: number; wallMs: number }>();
 
   constructor(clocks: WorldStateClocks) {
     this.clocks = clocks;
@@ -74,6 +76,31 @@ export class WorldState {
     this.clocks.onMined?.({ ...e });
   }
 
+  /**
+   * v5 sub-plan 4: `kg` of `r` taken from `id` by a mine drone, a little every
+   * frame. One entry per rock and resource grows; `onMined` is not told (the
+   * drone's own action books it, game/Drones.ts).
+   */
+  deplete(id: string, r: Resource, kg: number): void {
+    if (!Number.isFinite(kg) || kg <= 0) return;
+    let d = this.mined.get(id);
+    if (!d) {
+      d = { ice: 0, metal: 0, silicate: 0, rare: 0 };
+      this.mined.set(id, d);
+    }
+    d[r] += kg;
+    const key = `${id}|${r}`;
+    let e = this.drained.get(key);
+    if (!e) {
+      e = { id, by: 'local', resource: r, kg: 0, orbitSeconds: 0, wallMs: 0 };
+      this.drained.set(key, e);
+      this.log.push(e);
+    }
+    e.kg += kg;
+    e.orbitSeconds = this.clocks.orbitSeconds();
+    e.wallMs = this.clocks.wallMs();
+  }
+
   /** v5 sub-plan 2: has `mark` happened at `site`? */
   siteHas(site: string, mark: SiteMark): boolean {
     return this.sites.get(site)?.has(mark) ?? false;
@@ -95,7 +122,7 @@ export class WorldState {
 
   /** Every mine, oldest first. A copy: callers cannot write the world through it. */
   entries(): readonly MinedEntry[] {
-    return [...this.log];
+    return this.log.map((e) => ({ ...e }));
   }
 
   /**
@@ -107,6 +134,7 @@ export class WorldState {
     this.sites.clear();
     for (const s of sites) for (const m of s.marks) this.markSite(s.id, m);
     this.mined.clear();
+    this.drained.clear();
     this.log.length = 0;
     for (const e of entries) {
       if (!Number.isFinite(e.kg) || e.kg < 0) continue;

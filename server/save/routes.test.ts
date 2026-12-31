@@ -1123,17 +1123,18 @@ describe('save format 2 (plan 6 task 1)', () => {
   };
 
   /** `mk` without what formats 3 and 4 brought (the outer `mk` is the current format). */
-  function withoutFormat3To5(s: Loose): Loose {
+  function withoutFormat3To6(s: Loose): Loose {
     for (const k of ['installed', 'inheritedDrive', 'parts', 'knownRecipes', 'builds']) delete (s.ship as Record<string, unknown>)[k];
     delete (s.savedAt as Record<string, unknown>).playSeconds;
     delete (s.world as Record<string, unknown>).sites;
+    delete (s.world as Record<string, unknown>).drones;
     delete (s.player as unknown as Record<string, unknown>).known;
     return s;
   }
 
   /** `mk` as a format 2 save: beam on metal, a jettison after the golden log. */
   function mk2(o: Parameters<typeof mk>[0] = {}): Loose {
-    const s = withoutFormat3To5(mk(o) as unknown as Loose);
+    const s = withoutFormat3To6(mk(o) as unknown as Loose);
     s.format = 2;
     s.ship = { ...s.ship, beamResource: 'metal' };
     s.actions = [...s.actions, { seq: s.actions.length + 1, ...JETTISON } as unknown as SaveV1['actions'][number]];
@@ -1142,13 +1143,13 @@ describe('save format 2 (plan 6 task 1)', () => {
 
   /** `mk` as a format 1 save, as an older build wrote it (the outer `mk` is the current format). */
   function mk1(o: Parameters<typeof mk>[0] = {}): SaveV1 {
-    const s = withoutFormat3To5(mk(o) as unknown as Loose);
+    const s = withoutFormat3To6(mk(o) as unknown as Loose);
     s.format = 1;
     delete s.ship.beamResource;
     return s as unknown as SaveV1;
   }
 
-  /** What the upgrade must make of a format 1 save: format 5, beam "ice", the defaults of formats 3 to 5, nothing else. */
+  /** What the upgrade must make of a format 1 save: format 6, beam "ice", the defaults of formats 3 to 6, nothing else. */
   const lifted = (s: SaveV1): Loose => asCurrent(s) as unknown as Loose;
 
   it('Given an empty cloud, When a format 2 save (with a jettison) is PUT, Then 200 { revision }, GET returns it as sent, and its jettison entry is in the actions table', async () => {
@@ -1164,7 +1165,7 @@ describe('save format 2 (plan 6 task 1)', () => {
     expect(acts.at(-1)!.entry.payload.action.kind).toBe('jettison');
   });
 
-  it('Given an empty cloud, When a format 1 save is PUT, Then 200 and the stored head is that save lifted to format 5 (beamResource "ice", nothing else changed), and GET returns the lifted save', async () => {
+  it('Given an empty cloud, When a format 1 save is PUT, Then 200 and the stored head is that save lifted to format 6 (beamResource "ice", nothing else changed), and GET returns the lifted save', async () => {
     const a = await mkUser('a');
     const s = mk1({ revision: 4 });
     expect((s as unknown as Loose).format).toBe(1);
@@ -1175,7 +1176,7 @@ describe('save format 2 (plan 6 task 1)', () => {
     expect(await (await get(a)).json()).toEqual({ revision: 4, save: lifted(s) });
   });
 
-  it('Given a format 2 head, When a format 1 save of the next revision is PUT on it, Then 200 and the head is format 5', async () => {
+  it('Given a format 2 head, When a format 1 save of the next revision is PUT on it, Then 200 and the head is format 6', async () => {
     const a = await mkUser('a');
     const s1 = mk2({ revision: 1 });
     expect((await put(a, s1, null)).status).toBe(200);
@@ -1184,12 +1185,12 @@ describe('save format 2 (plan 6 task 1)', () => {
     expect((await headRow(a.id))?.body).toEqual(lifted(s2));
   });
 
-  it('Given a stored save, When a format 6 save is PUT, Then 400 { error: "invalid-save" } — the same as an invalid save — and nothing changes', async () => {
+  it('Given a stored save, When a format 7 save is PUT, Then 400 { error: "invalid-save" } — the same as an invalid save — and nothing changes', async () => {
     const a = await mkUser('a');
     const s = mk2({ revision: 1 });
     expect((await put(a, s, null)).status).toBe(200);
     const before = await snapshot(a.id);
-    const future = await put(a, { ...mk2({ revision: 2 }), format: 6 }, head(s));
+    const future = await put(a, { ...mk2({ revision: 2 }), format: 7 }, head(s));
     const invalid = await put(a, { ...mk2({ revision: 2 }), ship: 'gone' }, head(s));
     expect(future.status).toBe(400);
     expect(future.status).toBe(invalid.status);
@@ -1198,12 +1199,12 @@ describe('save format 2 (plan 6 task 1)', () => {
     expect(await snapshot(a.id)).toEqual(before);
   });
 
-  it('Given a stored save, When a format 6 device save is resolved, Then 400 { error: "invalid-save" } and nothing changes', async () => {
+  it('Given a stored save, When a format 7 device save is resolved, Then 400 { error: "invalid-save" } and nothing changes', async () => {
     const a = await mkUser('a');
     const s = mk2({ revision: 1 });
     expect((await put(a, s, null)).status).toBe(200);
     const before = await snapshot(a.id);
-    const res = await resolve(a, 'device', { ...mk2({ revision: 2 }), format: 6 }, head(s), head(s));
+    const res = await resolve(a, 'device', { ...mk2({ revision: 2 }), format: 7 }, head(s), head(s));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'invalid-save' });
     expect(await snapshot(a.id)).toEqual(before);
@@ -1228,7 +1229,7 @@ describe('save format 2 (plan 6 task 1)', () => {
   }
 
   for (const keep of ['cloud', 'device'] as const) {
-    it(`Given a format 1 head stored by an older build and a diverged format 2 device save of the same game, When resolved keeping "${keep}", Then 200 and the result is a format 5 save`, async () => {
+    it(`Given a format 1 head stored by an older build and a diverged format 2 device save of the same game, When resolved keeping "${keep}", Then 200 and the result is a format 6 save`, async () => {
       const a = await mkUser('a');
       const base = mk1({ revision: 5, tank: 12_000 });
       await oldHead(a, base);
@@ -1237,13 +1238,13 @@ describe('save format 2 (plan 6 task 1)', () => {
       expect(res.status).toBe(200);
       const body = (await res.json()) as { revision: number; save: Loose };
       expect(body.revision).toBe(7);
-      expect(body.save.format).toBe(5);
+      expect(body.save.format).toBe(6);
       expect(['ice', 'metal']).toContain(body.save.ship.beamResource);
-      expect(((await headRow(a.id))?.body as Loose).format).toBe(5);
+      expect(((await headRow(a.id))?.body as Loose).format).toBe(6);
     });
   }
 
-  it('Given a format 1 head stored by an older build, When the same save comes back lifted to format 5 (same saveId and revision), Then 200 { revision } — unchanged, not a conflict', async () => {
+  it('Given a format 1 head stored by an older build, When the same save comes back lifted to format 6 (same saveId and revision), Then 200 { revision } — unchanged, not a conflict', async () => {
     const a = await mkUser('a');
     const s = mk1({ revision: 4 });
     await oldHead(a, s);

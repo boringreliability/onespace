@@ -44,7 +44,8 @@ import {
 import { beltTargetName, type Belt } from '@/game/Belt';
 import { FIELD_RADIUS_KM } from '@/gen/belt';
 import { isSiteId } from '@/gen/siteIds';
-import type { Sites } from '@/game/Sites';
+import { isDroneId } from '@/ship/drone';
+import type { Places } from '@/game/places';
 import { UNSCANNED, type KnowledgeSource } from '@/game/Knowledge';
 import { BodyDotsRenderer, registerBodyDotsShots } from '@/render/BodyDots';
 import { MutableViewState } from '@/render/ViewState';
@@ -66,7 +67,7 @@ export interface TargetingOptions {
     'nearestField' | 'fieldWorld' | 'fieldVelocity' | 'asteroidWorld' | 'asteroidVelocity' | 'asteroidsNearSurface' | 'asteroidSpec'
   > | null;
   /** [v5] Sub-plan 2: the wrecks and outposts the player knows of. */
-  readonly sites?: Pick<Sites, 'targets' | 'newContact' | 'known' | 'siteWorld' | 'siteVelocity' | 'siteRadius' | 'siteName' | 'siteKind'> | null;
+  readonly sites?: Pick<Places, 'targets' | 'newContact' | 'known' | 'siteWorld' | 'siteVelocity' | 'siteRadius' | 'siteName' | 'siteKind'> | null;
   /** [v5] Sub-plan 3: a world's class is told once it is known. Absent: always. */
   readonly knowledge?: KnowledgeSource | null;
 }
@@ -319,7 +320,7 @@ export class Targeting implements GameModule {
       return true;
     }
 
-    if (this.sites && isSiteId(id)) {
+    if (this.sites && (isSiteId(id) || isDroneId(id))) {
       if (!this.sites.known(id) || !this.sites.siteWorld(id, this.tgtWorld) || !this.sites.siteVelocity(id, this.tgtVel)) return false;
       this.beltRadius = this.sites.siteRadius(id);
       return true;
@@ -487,7 +488,7 @@ export class Targeting implements GameModule {
       this.targetKind = id.startsWith('ast:') ? 'asteroid' : 'field';
       return;
     }
-    if (this.sites && isSiteId(id)) {
+    if (this.sites && (isSiteId(id) || isDroneId(id))) {
       this.targetName = this.sites.siteName(id);
       this.targetKind = this.sites.siteKind(id);
       return;

@@ -237,6 +237,17 @@ export function fieldSpec(belt: BeltSpec, systemSeed: number, k: number): FieldS
   };
 }
 
+/**
+ * The rocks of field `k`, from the system's id and seed alone: what `fieldSpec`
+ * puts there. Only the field's orbit needs the belt itself, and it takes the
+ * same draws whatever the belt is (v5 sub-plan 4: a drone's field in a system
+ * nobody is in).
+ */
+export function fieldRocks(systemId: string, systemSeed: number, k: number): readonly AsteroidSpec[] {
+  const anywhere: BeltSpec = { systemId, innerAU: 1, outerAU: 2, halfThicknessAU: 0.03, fieldCount: FIELDS_PER_BELT, starMu: MU_SUN };
+  return fieldSpec(anywhere, systemSeed, k).asteroids;
+}
+
 function clearOfAll(placed: readonly AsteroidSpec[], x: number, y: number, z: number, r: number): boolean {
   for (const a of placed) {
     const min = a.radiusKm + r + ASTEROID_SEPARATION_KM;

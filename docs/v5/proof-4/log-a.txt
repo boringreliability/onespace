@@ -1,0 +1,68 @@
+   3 s  [stillet] lastrum: {"frame":2,"circuit":2,"coil":1}
+   7 s  [billede] d1-1-print-klar
+   8 s  [billede] d1-2-printer
+   9 s        · TIME ×10
+   9 s        · TIME ×100
+  11 s        · BUILT · MINING DRONE
+  15 s  [billede] d1-3-i-lastrummet
+  23 s        · TIME ×10
+  23 s        · TIME ×1
+  23 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+  23 s        · CRUISE — SPOOLING
+  23 s        · CRUISE ENGAGED
+  73 s        · SOI — CADASTRE 55 — SHKYSTRESK
+ 129 s        · ORBIT — BELT · FYSS 398
+ 129 s        · CRUISE DISENGAGED
+ 129 s        · [site] seen
+ 129 s        · UNKNOWN CONTACT — TAB TO TARGET
+ 136 s  strålen: metal
+ 136 s  sten ast:gx-1mwhji--377.-3.266.1:398:6 {"ice":156,"metal":4428,"silicate":660,"rare":54}
+ 137 s        · APPROACH — ASTEROID 398-6
+ 137 s        · TIME ×10 — AUTOPILOT
+ 161 s        · TIME ×1
+ 190 s        · PARKED · 0.3 KM — B TO MINE
+ 196 s  [billede] d1-4-ved-stenen
+ 196 s        · DRONE 1 SET OUT · METAL
+ 199 s  [billede] d1-5-udsat-med-straale
+ 199 s  {"play":665.831699997971,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":33.2,"status":"mining","place":"BELT · Fyss 398","here":true}],"hold":{"ice":0,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":0}}
+ 200 s  [billede] d2-1-maalet
+ 204 s  [billede] d2-2-foer-turen
+ 204 s  {"play":667.2308999979588,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":47.2,"status":"mining","place":"BELT · Fyss 398","here":true}],"hold":{"ice":0,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":0}}
+ 208 s  mål body:Fyss I
+ 212 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 212 s        · CRUISE — SPOOLING
+ 212 s        · CRUISE ENGAGED
+ 241 s        · SOI — FYSS I
+ 247 s        · ORBIT — FYSS I
+ 247 s        · CRUISE DISENGAGED
+ 251 s  [billede] d2-3-ved-kloden
+ 251 s  {"play":714.1018999979668,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":515.9,"status":"mining","place":"BELT · Fyss 398","here":true}],"hold":{"ice":0,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":0}}
+ 251 s        · TIME ×10
+ 251 s        · TIME ×100
+ 260 s  {"play":1587.0712999991306,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":9245.6,"status":"mining","place":"BELT · Fyss 398","here":true}],"hold":{"ice":0,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":0}}
+ 262 s  [billede] d2-4-kortet-hjemme-fra-kloden
+ 266 s  mål drone:1
+ 271 s        · TIME ×10
+ 271 s        · TIME ×1
+ 271 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 271 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 271 s        · CRUISE — SPOOLING
+ 271 s        · CRUISE ENGAGED
+ 279 s        · SOI — CADASTRE 55 — SHKYSTRESK
+ 346 s        · ORBIT — BELT · FYSS 398
+ 346 s        · CRUISE DISENGAGED
+ 350 s  mål drone:1
+ 353 s  [billede] d2-5-efter-turen
+ 354 s  D2: 47.2 -> 10146.8 kg på 1010.0 s spilletid
+ 355 s        · APPROACH — DRONE 1
+ 355 s        · TIME ×10 — AUTOPILOT
+ 386 s        · TIME ×1
+ 415 s        · PARKED · 0.3 KM — B TO COLLECT
+ 417 s  [billede] d3-1-parkeret
+ 418 s  [billede] d3-2-foer
+ 419 s  {"play":2027.0699999996398,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":13645.6,"status":"mining","place":"BELT · Fyss 398","here":true}],"hold":{"ice":0,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":0}}
+ 422 s  [billede] d3-3-henter
+ 426 s        · COLLECTED · 8 000 KG METAL · 5 696 KG LEFT IN THE DRONE
+ 427 s  [billede] d3-4-efter-kun-det-der-er-plads-til
+ 428 s  {"play":2035.0996999996585,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":5725.9,"status":"mining","place":"BELT · Fyss 398","here":true}],"hold":{"ice":0,"metal":8000,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":0}}
+ 428 s  fejl i konsollen: ["Failed to load resource: the server responded with a status of 500 (Internal Server Error)"]

@@ -64,7 +64,7 @@ export const PAD_KM = 0.3;
 /** A wreck's size for range and approach, km. */
 export const WRECK_RADIUS_KM = 0.04;
 /** What the first wreck gives (S2). */
-export const START_WRECK_PARTS: Readonly<Record<PartId, number>> = Object.freeze({ frame: 2, circuit: 1, coil: 0, core: 0 });
+export const START_WRECK_PARTS: Readonly<Record<PartId, number>> = Object.freeze({ frame: 2, circuit: 1, coil: 0, core: 0, drone: 0 });
 
 /** Places tried for an outpost on its world; the most level one is taken. */
 const PLACES = 48;
@@ -141,7 +141,7 @@ function placeWreck(
       at = p;
     }
   }
-  const parts = fixed ?? { frame: rng.int(1, 2), circuit: rng.int(0, 1), coil: rng.int(0, 1), core: 0 };
+  const parts = fixed ?? { frame: rng.int(1, 2), circuit: rng.int(0, 1), coil: rng.int(0, 1), core: 0, drone: 0 };
   return { id: siteId('wreck', sys.id, n), seed, field, offsetKm: at, outpostId, parts, story: WRECK_STORY[seed % WRECK_STORY.length]! };
 }
 

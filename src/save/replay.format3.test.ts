@@ -52,7 +52,7 @@ function fields(s: ReplayState): BuildFields {
   return x as BuildFields;
 }
 
-const ZERO_PARTS = { frame: 0, circuit: 0, coil: 0, core: 0 };
+const ZERO_PARTS = { frame: 0, circuit: 0, coil: 0, core: 0, drone: 0 };
 const ZERO_THINGS = { 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 };
 const ZERO_PRINTS = Object.fromEntries(PRINT_IDS.map((id) => [id, 0])) as Record<string, number>;
 const ZERO_RES = { ice: 0, metal: 0, silicate: 0, rare: 0 };
@@ -187,7 +187,7 @@ describe('replay of a build log equals the live game', () => {
     const g = live();
     playSession(g);
     // The precondition: the session did what it says.
-    expect(g.cargo.partsSnapshot()).toEqual({ frame: 1, circuit: 0, coil: 0, core: 0 });
+    expect(g.cargo.partsSnapshot()).toEqual({ frame: 1, circuit: 0, coil: 0, core: 0, drone: 0 });
     expect(g.ship.installed['cargo-bay']).toBe(1);
     expect(g.printer.snapshot().map((b) => b.recipe)).toEqual(['frame']);
     const r = replay(zeroState(), g.journal.drain());
@@ -220,7 +220,7 @@ describe('replay of a build log equals the live game', () => {
     const [cp] = compactEntries(g.journal.drain(), 1);
     expect(cp!.source).toBe('checkpoint');
     expect((cp!.payload as Record<string, unknown>).build).toEqual({
-      partsNet: { frame: 1, circuit: 0, coil: 0, core: 0 },
+      partsNet: { frame: 1, circuit: 0, coil: 0, core: 0, drone: 0 },
       installedNet: { ...ZERO_THINGS, 'cargo-bay': 1 },
       buildingNet: { ...ZERO_PRINTS, frame: 1 },
       spentKg: { ...ZERO_RES, metal: 2_400 },

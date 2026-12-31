@@ -1,0 +1,27 @@
+  11 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+  11 s        · CRUISE — SPOOLING
+  11 s        · CRUISE ENGAGED
+  64 s        · SOI — CADASTRE 55 — SHKYSTRESK
+ 121 s        · ORBIT — BELT · FYSS 398
+ 121 s        · CRUISE DISENGAGED
+ 121 s        · [site] seen
+ 121 s        · UNKNOWN CONTACT — TAB TO TARGET
+ 128 s  strålen: metal
+ 128 s  [stillet] lastrum: {"drone":4}
+ 128 s  sten ast:gx-1mwhji--377.-3.266.1:398:6 {"ice":156,"metal":4428,"silicate":660,"rare":54}
+ 129 s        · APPROACH — ASTEROID 398-6
+ 129 s        · TIME ×10 — AUTOPILOT
+ 153 s        · TIME ×1
+ 182 s        · PARKED · 0.3 KM — B TO MINE
+ 188 s        · DRONE 1 SET OUT · METAL
+ 190 s  [billede] en-drone
+ 194 s  strålen: ice
+ 198 s        · DRONE 2 SET OUT · ICE
+ 202 s  strålen: silicate
+ 206 s        · DRONE 3 SET OUT · SILICATE
+ 210 s  strålen: rare
+ 214 s        · DRONE 4 SET OUT · RARE
+ 217 s  {"play":409.51373333333777,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":90.4,"status":"mining","place":"BELT · Fyss 398","here":true},{"id":"drone:2","name":"DRONE 2","resource":"ice","storeKg":59.8,"status":"mining","place":"BELT · Fyss 398","here":true},{"id":"drone:3","name":"DRONE 3","resource":"silicate","storeKg":45.8,"status":"mining","place":"BELT · Fyss 398","here":true},{"id":"drone:4","name":"DRONE 4","resource":"rare","storeKg":3.2,"status":"mining","place":"BELT · Fyss 398","here":true}],"hold":{"ice":0,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":0}}
+ 217 s  [billede] fire-droner
+ 221 s  [billede] henter-fra-3
+ 221 s  fejl i konsollen: ["Failed to load resource: the server responded with a status of 500 (Internal Server Error)"]

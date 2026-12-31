@@ -99,7 +99,7 @@ export interface SaveGameOptions {
 }
 
 /** Triggers that wait for the gap, in the order they are tried. */
-const GAPPED: readonly SaveReason[] = ['emergency', 'landed', 'mined', 'jettison', 'build', 'site', 'scan', 'system'];
+const GAPPED: readonly SaveReason[] = ['emergency', 'landed', 'mined', 'jettison', 'build', 'site', 'drone', 'scan', 'system'];
 
 /**
  * R25 I4a / C1: the saves that write the WHOLE snapshot to the WAL before the
@@ -228,6 +228,10 @@ export class SaveGame implements GameModule {
       // [v5] sub-plan 2: something happened at a site; its parts and what it taught are paid progress.
       bus.on('site:action', () => {
         this.wanted.add('site');
+      }),
+      // [v5] sub-plan 4: a mine drone set out, collected from or packed down (its booked work is a save's own).
+      bus.on('drone:action', (e) => {
+        if (e.act !== 'work') this.wanted.add('drone');
       }),
       // [v5] sub-plan 3: what the drone has seen.
       bus.on('knowledge:gained', () => {
@@ -445,6 +449,14 @@ export class SaveGame implements GameModule {
     if (!this.mayWrite(leaving)) return null;
     // R14 M2: a tank swapped since the last tick starts the books now, not as thrust.
     this.syncBaseline(false);
+    // v5 sub-plan 4: what the drones took goes into this save's log and out of
+    // theirs. Until the store holds the save, the WAL must have it as well: a
+    // collection written there meanwhile only tells of what came after.
+    if (this.world.drones && this.world.drones.count > 0) {
+      this.world.cruise?.flushLeg(); // before the burn is booked as thrust, as buildSave does
+      this.world.drones.book();
+      this.writeCritical();
+    }
     let save = buildSave(this.world, this.prev);
     if (!this.prev) save = { ...save, saveId: this.newSaveId, revision: this.revisionFloor + 1 };
     this.prev = save;

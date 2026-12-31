@@ -39,6 +39,7 @@ import {
 } from '@/ship/autopilot';
 import { autoLandVerdict, landingEstimateKg, siteLandingEstimateKg } from '@/ui/propellantReadout';
 import { beltTargetName, type Belt } from '@/game/Belt';
+import { isDroneId } from '@/ship/drone';
 import { APPROACH_FINAL_KM, Approach, approachEstimateKg } from '@/ship/approach';
 
 /**
@@ -119,6 +120,8 @@ export const AUTOPILOT_OFF_PROPELLANT = 'AUTOPILOT OFF · PROPELLANT';
 export const APPROACH_PARKED = 'PARKED · 0.3 KM — B TO MINE';
 /** [v5] L on a wreck: the same, for what B does there. */
 export const WRECK_PARKED = 'PARKED · 0.3 KM — B TO SALVAGE';
+/** [v5] L on a mine drone: it parks at the drone's rock. */
+export const DRONE_PARKED = 'PARKED · 0.3 KM — B TO COLLECT';
 /** [v4-mining] L on a rock outside its field's frame (FA is not referenced to the rock). */
 export const APPROACH_DENIED_FIELD = 'AUTOPILOT DENIED — NOT IN THE FIELD';
 
@@ -160,6 +163,7 @@ export class AutoPilot implements GameModule {
   private targetId: string | null = null;
   /** The rock the approach is flying to. */
   private approachId: string | null = null;
+  private approachRadiusKm = 0;
   private readonly rockWorld = new Vector3();
   private readonly rockVel = new Vector3();
   /** v3: L was pressed during cruise; engage when cruise is idle. */
@@ -467,6 +471,7 @@ export class AutoPilot implements GameModule {
     }
     this.parent = this.universe.shipParent;
     this.approachId = id;
+    this.approachRadiusKm = spec.radiusKm;
     this.approach.engage(flight, this.rockWorld, spec.radiusKm);
     this.lastPhase = this.phase;
     input.setThrottle(0);
@@ -483,11 +488,17 @@ export class AutoPilot implements GameModule {
       this.disengage(true);
       return;
     }
+    // [v5] A mine drone went on to another rock on the way: park at that one.
+    const radiusKm = this.belt?.asteroidSpec(id)?.radiusKm ?? this.approachRadiusKm;
+    if (radiusKm !== this.approachRadiusKm) {
+      this.approachRadiusKm = radiusKm;
+      this.approach.engage(flight, this.rockWorld, radiusKm);
+    }
     // rockVel becomes the ship's velocity relative to the rock.
     this.rockVel.set(flight.velocity.x - this.rockVel.x, flight.velocity.y - this.rockVel.y, flight.velocity.z - this.rockVel.z);
     if (this.approach.step(flight, this.rockWorld, this.rockVel) === 'parked') {
       this.disengage(false);
-      bus.emit('log', { text: this.sites?.isWreck(id) ? WRECK_PARKED : APPROACH_PARKED, tone: 'good' });
+      bus.emit('log', { text: isDroneId(id) ? DRONE_PARKED : this.sites?.isWreck(id) ? WRECK_PARKED : APPROACH_PARKED, tone: 'good' });
     }
   }
 

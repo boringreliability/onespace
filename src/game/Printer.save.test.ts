@@ -289,7 +289,7 @@ describe('Printer.restore: a whitelist', () => {
       expect(r.printer.snapshot()).toEqual([]);
       expect(r.printer.slots()[0]).toMatchObject({ recipe: null, waiting: false });
       r.at(1_000);
-      expect(r.cargo.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0 });
+      expect(r.cargo.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0, drone: 0 });
       expect(r.finished).toEqual([]);
     });
   }

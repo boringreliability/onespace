@@ -19,6 +19,7 @@ export const AUTOSAVE_MIN_GAP_S = 5;
  * `leave`: flight/map left for the Yard or the title (R14/R15) — always saves.
  * `jettison`: cargo thrown out on the resources screen — gapped, as `mined`.
  * `site` [v5]: something happened at a wreck or an outpost — gapped, as `mined`.
+ * `drone` [v5]: a mine drone set out, collected from or packed down — gapped, as `mined`.
  * `scan` [v5]: a world scanned or landed on for the first time — gapped, as `mined`.
  * `build` [v5]: a build started or finished, or a part thrown out — gapped, as `mined`.
  */
@@ -28,6 +29,7 @@ export type SaveReason =
   | 'jettison'
   | 'build'
   | 'site'
+  | 'drone'
   | 'scan'
   | 'emergency'
   | 'system'
@@ -50,6 +52,7 @@ export function shouldAutosave(s: { sinceLastS: number; reason: SaveReason }): b
     case 'jettison':
     case 'build':
     case 'site':
+    case 'drone':
     case 'scan':
     case 'system':
       return s.sinceLastS >= AUTOSAVE_MIN_GAP_S;

@@ -191,7 +191,7 @@ describe('build-start: the whole price or nothing', () => {
   it('Given 7 FRAME, 5 COIL and 1 CORE, When build-start jump-drive, Then 6 FRAME, 4 COIL, 1 CORE are taken and 1 FRAME and 1 COIL are left', () => {
     const c = loaded({}, { frame: 7, coil: 5, core: 1 });
     expect(applyBuild(c, start('jump-drive')).ok).toBe(true);
-    expect(c.partsSnapshot()).toEqual({ frame: 1, circuit: 0, coil: 1, core: 0 });
+    expect(c.partsSnapshot()).toEqual({ frame: 1, circuit: 0, coil: 1, core: 0, drone: 0 });
     expect(c.totalKg).toBe(740);
   });
 });
@@ -211,7 +211,7 @@ describe('build-finish: a part lands in the hold, a thing does not touch it', ()
     expect(c.totalKg).toBe(1_320);
     expect(applyBuild(c, finish('coil')).ok).toBe(true);
     expect(c.totalKg).toBe(1_660);
-    expect(c.partsSnapshot()).toEqual({ frame: 0, circuit: 1, coil: 1, core: 0 });
+    expect(c.partsSnapshot()).toEqual({ frame: 0, circuit: 1, coil: 1, core: 0, drone: 0 });
   });
 
   it("Given 7 601 kg ice (399 kg free), When build-finish frame, Then it is refused 'hold-full' and the hold is unchanged", () => {
@@ -273,7 +273,7 @@ describe('jettison-part', () => {
     const c = loaded({}, { circuit: 2, coil: 1 });
     expect(applyBuild(c, throwOut('circuit', 2)).kgOut).toBe(640);
     expect(applyBuild(c, throwOut('coil', 1)).kgOut).toBe(340);
-    expect(c.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0 });
+    expect(c.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0, drone: 0 });
   });
 
   it("Given no FRAME (but other cargo and parts), When 1 FRAME is jettisoned, Then it is refused 'empty' and nothing changes", () => {

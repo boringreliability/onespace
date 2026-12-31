@@ -1,10 +1,10 @@
-/** v5 sub-plan 3 — save format 5: `player.known`, its upgrade, its round trip and two devices. */
+/** v5 sub-plan 3 — `player.known` (format 5), its upgrade, its round trip and two devices. */
 import { describe, expect, it } from 'vitest';
 
 import { resolveSameGame, shipDigest } from './conflict';
 import v2golden from './fixtures/v2-golden.json';
 import { migrate } from './migrate';
-import { SaveV4Schema, SaveV5Schema, type Save } from './schema';
+import { SaveV4Schema, SaveV6Schema, type Save } from './schema';
 import { asCurrent, knownInFixture } from './testing/currentSave';
 
 type Loose = Record<string, unknown> & { format: number; player: Record<string, unknown>; log: { entries: Array<Record<string, unknown>> } };
@@ -14,16 +14,20 @@ function format4(): Loose {
   const s = structuredClone(now()) as unknown as Loose;
   s.format = 4;
   delete s.player.known;
+  delete (s.world as Record<string, unknown>).drones;
+  const ship = s.ship as { parts: Record<string, number>; knownRecipes: string[] };
+  delete ship.parts.drone;
+  ship.knownRecipes = ship.knownRecipes.filter((id) => id !== 'drone');
   return s;
 }
 
-describe('format 4 is lifted to format 5', () => {
+describe('format 4 is lifted to format 6', () => {
   it('Given a format 4 save, When migrated, Then it knows what its logbook remembers and nothing else changed', () => {
     const raw = format4();
     expect(SaveV4Schema.safeParse(structuredClone(raw)).success, 'precondition: a valid format 4 save').toBe(true);
     const r = migrate(structuredClone(raw));
     expect(r.ok && r.migratedFrom).toBe(4);
-    expect(r.ok && r.save).toEqual({ ...raw, format: 5, player: { ...raw.player, known: knownInFixture() } });
+    expect(r.ok && r.save).toEqual({ ...now(), player: { ...raw.player, known: knownInFixture() } });
   });
 
   it('Given a format 4 save with an empty logbook, Then only the system it stands in is visited', () => {
@@ -40,11 +44,11 @@ describe('format 4 is lifted to format 5', () => {
   });
 });
 
-describe('format 5 — the schema', () => {
-  it('Given a format 5 save, When it goes through JSON and migrate, Then it comes back unchanged', () => {
+describe('format 6 — the schema', () => {
+  it('Given a format 6 save, When it goes through JSON and migrate, Then it comes back unchanged', () => {
     const s = now();
     const r = migrate(JSON.parse(JSON.stringify(s)));
-    expect(r.ok && r.migratedFrom).toBe(5);
+    expect(r.ok && r.migratedFrom).toBe(6);
     expect(r.ok && r.save).toEqual(s);
   });
 
@@ -55,11 +59,11 @@ describe('format 5 — the schema', () => {
     ['a list missing', { systems: ['a'], scanned: [] }],
     ['a number for an id', { systems: ['a'], scanned: [3], landed: [] }],
     ['an unknown field', { systems: ['a'], scanned: [], landed: [], guessed: [] }],
-  ])('Given a format 5 save with %s, Then it is refused', (_n, known) => {
+  ])('Given a format 6 save with %s, Then it is refused', (_n, known) => {
     const s = structuredClone(now()) as unknown as Loose;
     if (known === undefined) delete s.player.known;
     else s.player.known = known;
-    expect(SaveV5Schema.safeParse(s).success).toBe(false);
+    expect(SaveV6Schema.safeParse(s).success).toBe(false);
   });
 });
 

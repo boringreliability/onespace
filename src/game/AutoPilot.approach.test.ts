@@ -41,6 +41,11 @@ import { beltRig, fieldCentre, fieldVelocity, fyssBelt, fyssField, startSystem }
 import { AUTOPILOT_DISENGAGED, AUTOPILOT_PROPELLANT_LOW, AutoPilot, type AutoPilotOptions, type AutoPilotWorld } from './AutoPilot';
 import { FlightSense, type FlightSenseOptions } from './FlightSense';
 import { FLIGHT_PRESETS } from './flightPreset';
+import { Cargo } from '@/ship/cargo';
+import { isDroneId } from '@/ship/drone';
+import { Drones, droneName } from './Drones';
+import { rocksAndPlaces } from './places';
+import { DRONE_PARKED } from './AutoPilot';
 
 const H = 1 / 60;
 const FIELD_K = 398;
@@ -91,7 +96,7 @@ function facing(dir: Vector3): Quaternion {
 }
 
 /** The ship at field 398's drop point, co-moving, FA on, a real tank; AutoPilot + FlightSense wired. */
-function approachRig(opts: { tankKg?: number } = {}) {
+function approachRig(opts: { tankKg?: number; drone?: boolean } = {}) {
   const sys = startSystem();
   const field = fyssField(FIELD_K);
   const starR = sys.stars[0]!.radius * SOLAR_RADIUS;
@@ -114,12 +119,18 @@ function approachRig(opts: { tankKg?: number } = {}) {
   const targeting = { targetId: null as string | null };
   offs.push(bus.on('target:changed', (e) => (targeting.targetId = e.id)));
 
+  const cargo = new Cargo(8_000);
+  cargo.restore({}, { drone: 1 });
+  const play = { system: sys, playSeconds: 0, cargo, shipParent: null, flight: fm };
+  const drones = new Drones({ universe: play, belt: b.belt, worldState: b.worldState });
+
   const ap = new AutoPilot({
     universe: world as unknown as AutoPilotWorld,
     warp,
     cruise,
     preset: () => FLIGHT_PRESETS.survey,
-    belt: b.belt,
+    belt: opts.drone ? rocksAndPlaces(b.belt, drones) : b.belt,
+    ...(opts.drone ? { sites: { isWreck: isDroneId, siteName: droneName, padDir: () => false, outpostDir: () => false } } : {}),
   } as AutoPilotOptions);
   ap.init();
   offs.push(() => ap.dispose());
@@ -145,6 +156,8 @@ function approachRig(opts: { tankKg?: number } = {}) {
   fs.update(H, ctx);
 
   const r = {
+    drones,
+    play,
     fm,
     ap,
     b,
@@ -356,5 +369,35 @@ describe('L with a planet targeted still auto-lands', () => {
     expect(ap.goal).toBe('land');
     expect(logs).toContain('AUTOPILOT ENGAGED — LANDING ON FYSS I');
     expect(logs.some((l) => l.startsWith('APPROACH —'))).toBe(false);
+  });
+});
+
+describe('v5 sub-plan 4 — L on a mine drone', () => {
+  it.each([['stays at its rock', false], ['goes on to another rock on the way', true]])('Given a drone that %s, When L, Then the ship parks 0.3 km off the rock it is at, never nearer', (_n, moves) => {
+    const r = approachRig({ drone: true });
+    const first = r.firstRock();
+    expect(r.drones.place(first, 'metal')).toBe('drone:1');
+    engageOn(r, 'drone:1');
+    expect(r.logs).toContain('APPROACH — DRONE 1');
+    let closestKm = Number.POSITIVE_INFINITY;
+    const at = (): string => r.field.asteroids[r.drones.snapshot()[0]!.rock]!.id;
+    for (let t = 0; t < LEG_LIMIT_S && !r.logs.includes(DRONE_PARKED); t += H) {
+      if (moves && at() === first && t > 20) {
+        // Its rock runs out of metal.
+        r.b.worldState.deplete(first, 'metal', r.b.belt.remainingKg(first, 'metal'));
+        r.play.playSeconds += 1;
+        r.drones.update(1, {} as EngineContext);
+        expect(at()).not.toBe(first);
+      }
+      r.tick();
+      closestKm = Math.min(closestKm, r.rock(at()).surfaceKm);
+    }
+    expect(r.logs).toContain(DRONE_PARKED);
+    const end = r.rock(at());
+    expect(end.surfaceKm).toBeGreaterThanOrEqual(APPROACH_STANDOFF_KM - 0.05);
+    expect(end.surfaceKm).toBeLessThanOrEqual(APPROACH_STANDOFF_KM + 0.05);
+    expect(end.relKmS).toBeLessThan(0.002);
+    expect(closestKm).toBeGreaterThanOrEqual(0.2);
+    expect(at() === first).toBe(!moves);
   });
 });

@@ -789,7 +789,7 @@ function printStatusText(v: PrinterView): string {
   return printRowsMod.printStatusText(v);
 }
 
-const parts = (o: Partial<Record<PartId, number>> = {}): Parts => ({ frame: 0, circuit: 0, coil: 0, core: 0, ...o });
+const parts = (o: Partial<Record<PartId, number>> = {}): Parts => ({ frame: 0, circuit: 0, coil: 0, core: 0, drone: 0, ...o });
 const input5 = (o: Partial<V5ViewInput> = {}): V5ViewInput => ({ ...input(), ...o });
 const printer = (o: Partial<PrinterView> = {}): PrinterView => ({ slot: 0, recipe: null, progress: 0, waiting: false, ...o });
 const allowAll = (): BuildRefusal | null => null;
@@ -804,6 +804,7 @@ const SKETCH_REFUSALS: Readonly<Record<PrintId, BuildRefusal | null>> = {
   circuit: { reason: 'need', item: 'rare' },
   coil: { reason: 'need', item: 'rare' },
   core: { reason: 'need', item: 'circuit' },
+  drone: { reason: 'need', item: 'frame' },
   'cargo-bay': { reason: 'need', item: 'frame' },
   'tank-section': { reason: 'need', item: 'frame' },
   'beam-emitter': { reason: 'need', item: 'coil' },
@@ -824,9 +825,9 @@ const I = letter('I');
 const ev = (event: V5Event): V5KeyOut => ({ event, preventDefault: true });
 
 describe('v5 Task 7 — the sketch (DESIGN-1 §5.6)', () => {
-  it('Given the sketch\'s state, Then the header is HOLD 3 600 / 8 000 KG, PARTS has FRAME 1, BUILD has the eleven RECIPES rows with label and price, the printer line is PRINTER 1  FRAME  62 %, and the footer is word for word', () => {
+  it('Given the sketch\'s state, Then the header is HOLD 3 600 / 8 000 KG, PARTS has FRAME 1, BUILD has the twelve RECIPES rows with label and price, the printer line is PRINTER 1  FRAME  62 %, and the footer is word for word', () => {
     expect(partWeightKg('frame')).toBe(400); // precondition: 3 200 raw + one FRAME
-    expect(RECIPES).toHaveLength(11); // precondition
+    expect(RECIPES).toHaveLength(12); // precondition
     expect(actionRow('repair', blocked('nothing-to-repair')).text).toBe('TANK UNDAMAGED'); // precondition: the sketch's REPAIR
     const v = view5(
       input5({
@@ -849,6 +850,7 @@ describe('v5 Task 7 — the sketch (DESIGN-1 §5.6)', () => {
       ['CIRCUIT', 'NEED RARE'],
       ['COIL', 'NEED RARE'],
       ['CORE', 'NEED CIRCUIT'],
+      ['MINING DRONE', 'NEED FRAME'],
       ['CARGO BAY', 'NEED FRAME'],
       ['TANK SECTION', 'NEED FRAME'],
       ['BEAM EMITTER', 'NEED COIL'],
@@ -885,7 +887,7 @@ describe('v5 Task 7 — the HOLD header weighs the parts too (review note: today
 
 describe('v5 Task 7 — PARTS', () => {
   it('Given parts in the hold, Then PARTS lists only counts above 0, in PART_IDS order, as NAME COUNT', () => {
-    expect(PART_IDS).toEqual(['frame', 'circuit', 'coil', 'core']); // precondition
+    expect(PART_IDS).toEqual(['frame', 'circuit', 'coil', 'core', 'drone']); // precondition
     const v = view5(input5({ parts: parts({ core: 4, coil: 2, frame: 1, circuit: 3 }) }));
     expect(v.parts.map((p) => [p.part, p.text])).toEqual([
       ['frame', 'FRAME 1'],

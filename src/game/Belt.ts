@@ -61,6 +61,8 @@ export interface MutableVec3Like {
 /** Fields either side of the nearest one kept built. */
 const MEMO_SPAN = 2;
 const MEMO_SLOTS = 2 * MEMO_SPAN + 1;
+/** Fields kept from outside the memo. */
+const FAR_SLOTS = 5;
 
 /** Display name of belt field k: the chart, the nav target and the ORBIT log (R21). */
 export function beltFieldName(systemName: string, k: number): string {
@@ -100,8 +102,9 @@ export class Belt implements GameModule {
   /** Memo: the nearest field and its ±MEMO_SPAN neighbours. */
   private readonly memo: Array<FieldSpec | null> = new Array<FieldSpec | null>(MEMO_SLOTS).fill(null);
   private nearest: FieldSpec | null = null;
-  /** The last field looked up outside the memo, so repeated queries do not rebuild it. */
-  private extra: FieldSpec | null = null;
+  /** The last fields looked up outside the memo, so repeated queries do not rebuild them: room for four drones, each in its own, and a target. */
+  private readonly far: Array<FieldSpec | null> = new Array<FieldSpec | null>(FAR_SLOTS).fill(null);
+  private farNext = 0;
 
   // Scratch, for the allocation-free lookups.
   private foundAst: AsteroidSpec | null = null;
@@ -308,7 +311,7 @@ export class Belt implements GameModule {
     this.fieldPrefix = this.spec ? `field:${this.spec.systemId}:` : '';
     this.memo.fill(null);
     this.nearest = null;
-    this.extra = null;
+    this.far.fill(null);
     this.foundAst = null;
   }
 
@@ -321,7 +324,7 @@ export class Belt implements GameModule {
       const idx = (((k + s - MEMO_SPAN) % n) + n) % n;
       let f: FieldSpec | null = null;
       for (const o of old) if (o && o.index === idx) f = o;
-      if (!f && this.extra && this.extra.index === idx) f = this.extra;
+      if (!f) for (const o of this.far) if (o && o.index === idx) f = o;
       this.memo[s] = f ?? fieldSpec(this.spec!, seed, idx);
     }
     this.nearest = this.memo[MEMO_SPAN]!;
@@ -333,10 +336,13 @@ export class Belt implements GameModule {
       const f = this.memo[s];
       if (f && f.id === id) return f;
     }
-    if (this.extra && this.extra.id === id) return this.extra;
+    for (let s = 0; s < FAR_SLOTS; s++) {
+      const f = this.far[s];
+      if (f && f.id === id) return f;
+    }
     const k = parseIndex(id.slice(this.fieldPrefix.length));
     if (k < 0 || k >= this.spec.fieldCount) return null;
-    return this.loadExtra(k);
+    return this.loadFar(k);
   }
 
   /**
@@ -367,8 +373,8 @@ export class Belt implements GameModule {
   private resolveAsteroid(id: string): FieldSpec | null {
     this.foundAst = null;
     if (!this.spec || !id.startsWith(this.astPrefix)) return null;
-    for (let s = 0; s <= MEMO_SLOTS; s++) {
-      const f = s < MEMO_SLOTS ? this.memo[s] : this.extra;
+    for (let s = 0; s < MEMO_SLOTS + FAR_SLOTS; s++) {
+      const f = s < MEMO_SLOTS ? this.memo[s] : this.far[s - MEMO_SLOTS];
       if (!f) continue;
       for (let i = 0; i < f.asteroids.length; i++) {
         if (f.asteroids[i]!.id === id) {
@@ -384,16 +390,20 @@ export class Belt implements GameModule {
     const k = parseIndex(rest.slice(0, colon));
     const n = parseIndex(rest.slice(colon + 1));
     if (k < 0 || k >= this.spec.fieldCount || n < 0) return null;
-    const f = this.loadExtra(k);
+    const f = this.loadFar(k);
     const a = f.asteroids[n];
     if (!a) return null;
     this.foundAst = a;
     return f;
   }
 
-  private loadExtra(k: number): FieldSpec {
-    if (!this.extra || this.extra.index !== k) this.extra = fieldSpec(this.spec!, this.system!.seed, k);
-    return this.extra;
+  /** Field `k`, kept in place of the one built longest ago. */
+  private loadFar(k: number): FieldSpec {
+    for (let s = 0; s < FAR_SLOTS; s++) if (this.far[s]?.index === k) return this.far[s]!;
+    const f = fieldSpec(this.spec!, this.system!.seed, k);
+    this.far[this.farNext] = f;
+    this.farNext = (this.farNext + 1) % FAR_SLOTS;
+    return f;
   }
 }
 

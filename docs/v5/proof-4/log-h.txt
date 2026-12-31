@@ -1,0 +1,59 @@
+   3 s  [stillet] lastrum: {"frame":2,"circuit":2,"coil":1}
+   7 s  [billede] d1-1-print-klar
+   8 s  [billede] d1-2-printer
+   9 s        · TIME ×10
+   9 s        · TIME ×100
+  11 s        · BUILT · MINING DRONE
+  15 s  [billede] d1-3-i-lastrummet
+  23 s        · TIME ×10
+  23 s        · TIME ×1
+  23 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+  23 s        · CRUISE — SPOOLING
+  23 s        · CRUISE ENGAGED
+  73 s        · SOI — CADASTRE 55 — SHKYSTRESK
+ 129 s        · ORBIT — BELT · FYSS 398
+ 129 s        · CRUISE DISENGAGED
+ 129 s        · [site] seen
+ 129 s        · UNKNOWN CONTACT — TAB TO TARGET
+ 136 s  strålen: metal
+ 136 s  sten ast:gx-1mwhji--377.-3.266.1:398:6 {"ice":156,"metal":4428,"silicate":660,"rare":54}
+ 137 s        · APPROACH — ASTEROID 398-6
+ 137 s        · TIME ×10 — AUTOPILOT
+ 161 s        · TIME ×1
+ 190 s        · PARKED · 0.3 KM — B TO MINE
+ 196 s        · DRONE 1 SET OUT · METAL
+ 198 s  [billede] en-drone
+ 198 s  [stillet] JUMP DRIVE installeret og tanken fyldt
+ 202 s  [billede] d6-0-foer-hoppet
+ 211 s  [billede] d5-3-galaksekort
+ 214 s  [billede] d5-3-hop
+ 214 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 214 s        · STELLAR CHART ONLINE
+ 214 s        · CHART — GALACTIC · DRAG TO ORBIT · WHEEL TO ZOOM · CLICK A SYSTEM
+ 214 s        · COURSE PLOTTED: SKRUZVIR MARGIN
+ 214 s        · CHART STOWED
+ 214 s        · JUMP AUTHORISED — Skruzvir Margin
+ 214 s        · JUMP DRIVE SPOOLING — SKRUZVIR MARGIN
+ 214 s        · WARP
+ 216 s        · LOGGED — SKRUZVIR MARGIN
+ 216 s        · ARRIVED — SKRUZVIR MARGIN
+ 222 s  HOP: Fyss -> Skruzvir Margin
+ 223 s  [billede] d6-1-i-det-andet-system
+ 264 s  {"play":718.7094333366748,"drones":[{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":561,"status":"mining","place":"BELT · Fyss 398","here":false}],"hold":{"ice":0,"metal":0,"silicate":0,"rare":0},"parts":{"frame":0,"circuit":0,"coil":0,"core":0,"drone":0}}
+ 264 s  [stillet] tanken fyldt til hjemturen
+ 273 s        · CHART — LOCAL · CLICK A BODY · WHEEL OUT FOR THE GALAXY
+ 273 s        · STELLAR CHART ONLINE
+ 273 s        · CHART — GALACTIC · DRAG TO ORBIT · WHEEL TO ZOOM · CLICK A SYSTEM
+ 273 s        · COURSE PLOTTED: FYSS
+ 273 s        · CHART STOWED
+ 273 s        · JUMP AUTHORISED — Fyss
+ 273 s        · JUMP DRIVE SPOOLING — FYSS
+ 274 s        · WARP
+ 277 s        · ARRIVED — FYSS
+ 277 s        · CONTACTS — 1 VESSEL
+ 284 s  [billede] d6-2-hjemme-igen
+ 285 s  D6: drone 1 30.4 -> 686.3 kg (mining) på 65.6 s spilletid
+ 290 s  D9 gemt  [{"id":"drone:1","name":"DRONE 1","resource":"metal","storeKg":693.3,"status":"mining","place":"BELT · Fyss 398","here":true}] play 731.9441333366226
+ 290 s  D9 hentet [] play 1.495866666654743
+ 291 s  [billede] d9-efter-indlaesning
+ 291 s  fejl i konsollen: ["Failed to load resource: the server responded with a status of 500 (Internal Server Error)","Failed to load resource: the server responded with a status of 500 (Internal Server Error)"]
