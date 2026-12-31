@@ -1,6 +1,6 @@
 /**
  * v5 sub-plan 1, Task 3 (phase A) — which recipes the ship knows (DESIGN-1
- * §5.4 "Kendt eller ikke"): all eight printable recipes are known from start
+ * §5.4 "Kendt eller ikke"): all nine printable recipes are known from start
  * in this sub-plan; the table carries the field so sub-plan 2 can tie a recipe
  * to a find.
  *
@@ -27,6 +27,7 @@ type PrintId =
   | 'tank-section'
   | 'beam-emitter'
   | 'printer'
+  | 'drone'
   | 'jump-drive';
 
 interface Knowing {
@@ -43,10 +44,11 @@ function knowing(s: ShipState): ShipState & Knowing {
   return s as ShipState & Knowing;
 }
 
-const ALL_EIGHT: readonly PrintId[] = [
+const ALL_NINE: readonly PrintId[] = [
   'frame',
   'circuit',
   'coil',
+  'drone',
   'cargo-bay',
   'tank-section',
   'beam-emitter',
@@ -55,14 +57,14 @@ const ALL_EIGHT: readonly PrintId[] = [
 ];
 
 describe('ShipState.known: a new ship', () => {
-  it('Given a new ShipState, When known is read, Then it is the eight printable recipes in table order', () => {
+  it('Given a new ShipState, When known is read, Then it is the nine printable recipes in table order', () => {
     const s = knowing(new ShipState());
-    expect([...s.known]).toEqual(ALL_EIGHT);
+    expect([...s.known]).toEqual(ALL_NINE);
   });
 
-  it('Given a new ShipState, When knows is asked for each of the eight, Then every answer is true', () => {
+  it('Given a new ShipState, When knows is asked for each of the nine, Then every answer is true', () => {
     const s = knowing(new ShipState());
-    for (const id of ALL_EIGHT) expect(s.knows(id), id).toBe(true);
+    for (const id of ALL_NINE) expect(s.knows(id), id).toBe(true);
   });
 
   it("Given a new ShipState, When knows is asked for 'gold', 'refine' or '__proto__', Then every answer is false", () => {
@@ -91,7 +93,7 @@ describe('ShipState.restoreKnown: a whitelist', () => {
     const s = knowing(new ShipState());
     s.restoreKnown([]);
     expect([...s.known]).toEqual([]);
-    for (const id of ALL_EIGHT) expect(s.knows(id), id).toBe(false);
+    for (const id of ALL_NINE) expect(s.knows(id), id).toBe(false);
   });
 
   it("Given hand rows and prototype keys, When restoreKnown(['refine', 'repair', '__proto__', 'constructor', 'toString', null, {}]), Then nothing is known", () => {
@@ -100,11 +102,11 @@ describe('ShipState.restoreKnown: a whitelist', () => {
     expect([...s.known]).toEqual([]);
   });
 
-  it('Given a ship that knows only frame, When restoreKnown with all eight (shuffled, with duplicates), Then known is the eight in table order, once each', () => {
+  it('Given a ship that knows only frame, When restoreKnown with all nine (shuffled, with duplicates), Then known is the nine in table order, once each', () => {
     const s = knowing(new ShipState());
     s.restoreKnown(['frame']);
-    s.restoreKnown(['printer', 'frame', 'coil', 'jump-drive', 'circuit', 'cargo-bay', 'beam-emitter', 'tank-section', 'coil']);
-    expect([...s.known]).toEqual(ALL_EIGHT);
+    s.restoreKnown(['printer', 'frame', 'drone', 'coil', 'jump-drive', 'circuit', 'cargo-bay', 'beam-emitter', 'tank-section', 'coil']);
+    expect([...s.known]).toEqual(ALL_NINE);
   });
 });
 
@@ -114,7 +116,7 @@ describe('ShipState.learn: a recipe found at a site (v5 sub-plan 2)', () => {
     expect(s.knows('core')).toBe(false);
     expect(s.learn('core')).toBe(true);
     expect(s.knows('core')).toBe(true);
-    expect([...s.known]).toEqual(['frame', 'circuit', 'coil', 'core', 'cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive']);
+    expect([...s.known]).toEqual(['frame', 'circuit', 'coil', 'core', 'drone', 'cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive']);
   });
 
   it('Given a ship that knows CORE, When it learns it again, Then false and known is unchanged', () => {

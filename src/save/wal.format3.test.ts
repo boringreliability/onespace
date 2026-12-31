@@ -81,10 +81,10 @@ interface Ship3 {
 }
 type Save3 = Omit<Save, 'ship'> & { ship: Save['ship'] & Ship3; savedAt: Save['savedAt'] & { playSeconds?: number } };
 
-/** The v2 golden save (rev 12, seq ≤ 15, 1 810.5 kg metal) as format 5, the current one. */
+/** The v2 golden save (rev 12, seq ≤ 15, 1 810.5 kg metal) as format 6, the current one. */
 function s3(o: { revision?: number; parts?: Record<string, number>; installed?: Record<string, number>; builds?: Ship3['builds'] } = {}): Save3 {
   const s = structuredClone(v2golden) as unknown as Save3;
-  (s as { format: number }).format = 5;
+  (s as { format: number }).format = 6;
   s.player = { ...s.player, known: knownInFixture() };
   s.revision = o.revision ?? 12;
   s.savedAt = { ...s.savedAt, playSeconds: 2_000 };
@@ -92,11 +92,11 @@ function s3(o: { revision?: number; parts?: Record<string, number>; installed?: 
     ...s.ship,
     installed: { 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0, ...o.installed },
     inheritedDrive: true,
-    parts: { frame: 0, circuit: 0, coil: 0, core: 0, ...o.parts },
+    parts: { frame: 0, circuit: 0, coil: 0, core: 0, drone: 0, ...o.parts },
     knownRecipes: [...PRINT_IDS],
     builds: o.builds ?? [],
   };
-  s.world = { ...s.world, sites: [] };
+  s.world = { ...s.world, sites: [], drones: [] };
   return s;
 }
 
@@ -133,7 +133,7 @@ const ship3 = (s: Save | null): Ship3 => {
 function expectValid(s: Save | null): void {
   const r = migrate(JSON.parse(JSON.stringify(s)));
   expect(r.ok, r.ok ? '' : `${r.reason}: ${r.issues.join('; ')}`).toBe(true);
-  expect(r.ok && r.migratedFrom).toBe(5);
+  expect(r.ok && r.migratedFrom).toBe(6);
 }
 
 // -----------------------------------------------------------------------------
@@ -169,7 +169,7 @@ describe('mergeCritical / loadForBoot — a build in the WAL (Review Focus 2)', 
     wal.appendCritical(finish(17, 'frame'), s.saveId);
     const r = await loadForBoot(await storeWith(s), wal);
     const ship = ship3(r.save);
-    expect(ship.parts).toEqual({ frame: 1, circuit: 0, coil: 0, core: 0 });
+    expect(ship.parts).toEqual({ frame: 1, circuit: 0, coil: 0, core: 0, drone: 0 });
     expect(ship.builds).toEqual([]);
     expect(ship.cargo.metal).toBe(1_810.5 - 400);
     expectValid(r.save);
@@ -179,7 +179,7 @@ describe('mergeCritical / loadForBoot — a build in the WAL (Review Focus 2)', 
     const s = s3({ parts: { frame: 3 } });
     const out = mergeCritical(asSave(s), [start(16, 'cargo-bay'), finish(17, 'cargo-bay')]);
     const ship = ship3(out);
-    expect(ship.parts).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0 });
+    expect(ship.parts).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0, drone: 0 });
     expect(ship.installed['cargo-bay']).toBe(1);
     expect(ship.builds).toEqual([]);
     expectValid(out);
@@ -253,7 +253,7 @@ describe('mergeCritical — a JUMP DRIVE finished in the WAL gets its logbook no
 
   it('Given a save that already holds a drive:built note, When a WAL JUMP DRIVE finish is merged, Then there is still exactly one drive:built note', () => {
     const s = stranded();
-    s.ship.parts = { frame: 0, circuit: 0, coil: 0, core: 0 };
+    s.ship.parts = { frame: 0, circuit: 0, coil: 0, core: 0, drone: 0 };
     s.ship.builds = [{ recipe: 'jump-drive', remainingS: 30 }];
     const system = s.player.system.name;
     s.log.entries.push({ key: 'drive:built', kind: 'note', at: s.log.time, system, title: 'JUMP DRIVE BUILT', body: NOTE_BODY(system), visits: 1 } as Save['log']['entries'][number]);
@@ -279,9 +279,9 @@ function newerOf(w: Wal): boolean {
   return n;
 }
 
-/** A snapshot written by a build that knows format 6. */
+/** A snapshot written by a build that knows format 7. */
 function plantNewerSnapshot(): string {
-  const future = { ...s3({ revision: 20 }), format: 6, hull: { paint: 'red' } };
+  const future = { ...s3({ revision: 20 }), format: 7, hull: { paint: 'red' } };
   storage.setItem(WAL_SNAPSHOT_KEY, JSON.stringify(future));
   storage.setItem(WAL_SNAPSHOT_REV_KEY, '20');
   return storage.getItem(WAL_SNAPSHOT_KEY)!;
@@ -293,7 +293,7 @@ function plantEntries(items: Array<{ e: unknown; by: number | null; saveId: stri
 }
 
 const SAVE_ID = (v2golden as { saveId: string }).saveId;
-const DRONE = { seq: 20, source: 'drone', payload: { orbit: 3 }, ...at };
+const PROBE = { seq: 20, source: 'probe', payload: { orbit: 3 }, ...at };
 const WELD = {
   seq: 20,
   source: 'cargo',
@@ -310,19 +310,19 @@ function covering(revision = 12): Save {
 }
 
 describe('wal — a snapshot from a newer build (Review Focus 8)', () => {
-  it('Given a WAL snapshot claiming format 6, When read, Then newer is true and there is no snapshot to load', () => {
+  it('Given a WAL snapshot claiming format 7, When read, Then newer is true and there is no snapshot to load', () => {
     plantNewerSnapshot();
     expect(newerOf(wal)).toBe(true);
     expect(readTagged(wal).snapshot).toBeNull();
   });
 
-  it('Given a format 6 snapshot at revision 20, When a save of revision 999 is written, Then writeSnapshot answers false and the key’s bytes are unchanged', () => {
+  it('Given a format 7 snapshot at revision 20, When a save of revision 999 is written, Then writeSnapshot answers false and the key’s bytes are unchanged', () => {
     const bytes = plantNewerSnapshot();
     expect(wal.writeSnapshot(covering(999))).toBe(false);
     expect(storage.getItem(WAL_SNAPSHOT_KEY)).toBe(bytes);
   });
 
-  it('Given a format 6 snapshot, When clear(999) and then reset(), Then the snapshot key’s bytes are unchanged after each', () => {
+  it('Given a format 7 snapshot, When clear(999) and then reset(), Then the snapshot key’s bytes are unchanged after each', () => {
     const bytes = plantNewerSnapshot();
     wal.clear(999);
     expect(storage.getItem(WAL_SNAPSHOT_KEY)).toBe(bytes);
@@ -331,14 +331,14 @@ describe('wal — a snapshot from a newer build (Review Focus 8)', () => {
     expect(newerOf(wal)).toBe(true);
   });
 
-  it('Given a format 6 WAL snapshot and a valid save in the store, When the game boots, Then the stored save is continued and the notice is SAVE_NEWER_TEXT', async () => {
+  it('Given a format 7 WAL snapshot and a valid save in the store, When the game boots, Then the stored save is continued and the notice is SAVE_NEWER_TEXT', async () => {
     plantNewerSnapshot();
     const r = await loadForBoot(await storeWith(s3()), wal);
     expect(r.save?.revision).toBe(12);
     expect(r.notice).toBe(SAVE_NEWER_TEXT);
   });
 
-  it('Given a valid format 5 WAL snapshot and only known entries, When read, Then newer is false', () => {
+  it('Given a valid format 6 WAL snapshot and only known entries, When read, Then newer is false', () => {
     expect(wal.writeSnapshot(asSave(s3()))).toBe(true);
     expect(wal.appendCritical(start(16, 'frame'), SAVE_ID)).toBe(true);
     expect(newerOf(wal)).toBe(false);
@@ -347,7 +347,7 @@ describe('wal — a snapshot from a newer build (Review Focus 8)', () => {
 
 describe('wal — an entry of a kind this build does not know (Review Focus 8)', () => {
   for (const [name, e] of [
-    ["source 'drone'", DRONE],
+    ["source 'probe'", PROBE],
     ["payload.action.kind 'weld' (cargo)", WELD],
     ["payload.action.kind 'weld' (build)", BUILD_WELD],
   ] as const) {
@@ -379,7 +379,7 @@ describe('wal — an entry of a kind this build does not know (Review Focus 8)',
 
   it('Given an unknown entry beside a valid jettison (seq 21), When booted, Then the jettison is applied as today (250 kg metal less) and the unknown one is not', async () => {
     plantEntries([
-      { e: DRONE, by: null, saveId: SAVE_ID },
+      { e: PROBE, by: null, saveId: SAVE_ID },
       { e: jettison(21, 250), by: null, saveId: SAVE_ID },
     ]);
     const r = await loadForBoot(await storeWith(s3()), wal);
@@ -391,14 +391,14 @@ describe('wal — an entry of a kind this build does not know (Review Focus 8)',
 
   it('Given an unknown entry beside a valid one, When a covering save is marked and cleared, Then the valid one is tagged and cleared as today and the unknown one stays exactly as it was', () => {
     plantEntries([
-      { e: DRONE, by: null, saveId: SAVE_ID },
+      { e: PROBE, by: null, saveId: SAVE_ID },
       { e: thrust(21), by: null, saveId: SAVE_ID },
     ]);
     const unknownItem = JSON.parse(storage.getItem(WAL_KEY)!).critical[0];
     expect(wal.markCovered(covering(12))).toBe(true);
     const tagged = JSON.parse(storage.getItem(WAL_KEY)!).critical as Array<{ e: { seq: number; source: string }; by: number | null }>;
     expect(tagged.find((c) => c.e.source === 'thrust')!.by).toBe(12);
-    expect(tagged.find((c) => c.e.source === 'drone')).toEqual(unknownItem);
+    expect(tagged.find((c) => c.e.source === 'probe')).toEqual(unknownItem);
     wal.clear(12);
     const left = JSON.parse(storage.getItem(WAL_KEY)!).critical;
     expect(left).toEqual([unknownItem]);

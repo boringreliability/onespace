@@ -156,6 +156,16 @@ export function mergeCritical(s: Save, entries: readonly WalEntry[]): Save {
         if (teaches !== null) out.ship.knownRecipes = PRINT_IDS.filter((id) => id === teaches || known.includes(id));
         break;
       }
+      case 'drone': {
+        // v5 sub-plan 4: what it took and how it stands after come back together.
+        const { act, drone, mined } = e.payload;
+        for (const m of mined) {
+          out.world.entries.push({ id: m.id, by: 'local', resource: drone.resource, kg: m.kg, wallMs: e.wallMs, orbitSeconds: e.orbitSeconds });
+        }
+        const others = out.world.drones.filter((d) => d.id !== drone.id);
+        out.world.drones = act === 'pack' ? others : [...others, structuredClone(drone)].sort((a, b) => a.id.localeCompare(b.id));
+        break;
+      }
       case 'cargo':
         // Only the beacon's own jettison-all: a voluntary `jettison` is not the beacon's (plan 6 §7.4).
         if (e.payload.action.kind === 'jettison-all') jettisonedKg = e.payload.result.kgOut;
@@ -211,6 +221,7 @@ export function mergeCritical(s: Save, entries: readonly WalEntry[]): Save {
     circuit: Math.max(0, st.parts.circuit),
     coil: Math.max(0, st.parts.coil),
     core: Math.max(0, st.parts.core),
+    drone: Math.max(0, st.parts.drone),
   };
   if (built) {
     // [v5] Things and builds through the same whitelist a save is written

@@ -235,7 +235,7 @@ describe('Printer.start: FRAME with 400 kg metal', () => {
     const r = rig({ inheritedDrive: true, parts: { frame: 6, coil: 4, circuit: 4 } });
     expect(r.printer.start('jump-drive')).toEqual({ reason: 'cap' });
     expect(r.logs).toEqual([{ text: 'BUILT', tone: 'warn' }]);
-    expect(r.cargo.partsSnapshot()).toEqual({ frame: 6, circuit: 4, coil: 4, core: 0 });
+    expect(r.cargo.partsSnapshot()).toEqual({ frame: 6, circuit: 4, coil: 4, core: 0, drone: 0 });
   });
 
   it("Given 2 FRAME, When start(cargo-bay), Then { need, frame } and one 'NEED FRAME' warn line", () => {
@@ -408,7 +408,7 @@ describe('Printer: things are installed the moment they are done', () => {
     expect(r.finished).toEqual([{ recipe: 'cargo-bay' }]);
     expect(r.finishes()).toHaveLength(1);
     expect(r.printer.slots()[0]).toMatchObject({ recipe: null, waiting: false });
-    expect(r.cargo.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0 });
+    expect(r.cargo.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0, drone: 0 });
   });
 
   it('Given a CARGO BAY due with a full hold (8 000 kg ice), When settle(), Then it is installed all the same: a thing never waits for room', () => {

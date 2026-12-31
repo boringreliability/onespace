@@ -12,8 +12,11 @@ import type { Resource } from '@/gen/belt';
 import { THING_IDS, type ThingId } from './shipStats';
 
 /** Every part the printer makes, in table order. */
-export const PART_IDS = ['frame', 'circuit', 'coil', 'core'] as const;
+export const PART_IDS = ['frame', 'circuit', 'coil', 'core', 'drone'] as const;
 export type PartId = (typeof PART_IDS)[number];
+
+/** v5 sub-plan 4: how many mine drones there can be: at work, in the hold and in the printers together. */
+export const MAX_DRONES = 4;
 
 /** Everything the printer can build: the parts, then the things. */
 export const PRINT_IDS = [...PART_IDS, ...THING_IDS] as const;
@@ -30,7 +33,7 @@ export interface Recipe {
   /** Play seconds. */
   readonly seconds: number;
   readonly result: { readonly kind: 'hand' } | { readonly kind: 'part'; readonly part: PartId } | { readonly kind: 'thing'; readonly thing: ThingId };
-  /** How many times a thing can be built; null for hand rows and parts. */
+  /** How many times a thing can be built, or how many drones there can be; null for hand rows and the other parts. */
   readonly cap: number | null;
   readonly knownFromStart: boolean;
 }
@@ -49,7 +52,7 @@ const hand = { by: 'hand', result: { kind: 'hand' }, cap: null, knownFromStart: 
 const part = (p: PartId, knownFromStart = true) => ({ by: 'printer', result: { kind: 'part', part: p }, cap: null, knownFromStart }) as const;
 const thing = (t: ThingId, cap: number) => ({ by: 'printer', result: { kind: 'thing', thing: t }, cap, knownFromStart: true }) as const;
 
-/** The eleven rows, in table order. */
+/** The rows, in table order. */
 export const RECIPES: readonly Recipe[] = Object.freeze([
   row({ id: 'refine', name: 'REFINE', cost: [], seconds: 8, ...hand }),
   row({ id: 'repair', name: 'REPAIR', cost: [{ item: 'metal', n: 600 }, { item: 'silicate', n: 400 }], seconds: 10, ...hand }),
@@ -58,6 +61,15 @@ export const RECIPES: readonly Recipe[] = Object.freeze([
   row({ id: 'coil', name: 'COIL', cost: [{ item: 'metal', n: 300 }, { item: 'rare', n: 40 }], seconds: 90, ...part('coil') }),
   // v5 sub-plan 2: the part the drive lacks; an outpost teaches it (game/Sites.ts).
   row({ id: 'core', name: 'CORE', cost: [{ item: 'circuit', n: 4 }], seconds: 120, ...part('core', false) }),
+  // v5 sub-plan 4: a finished drone lies in the hold until it is set out (game/Drones.ts).
+  row({
+    id: 'drone',
+    name: 'MINING DRONE',
+    cost: [{ item: 'frame', n: 2 }, { item: 'circuit', n: 2 }, { item: 'coil', n: 1 }],
+    seconds: 240,
+    ...part('drone'),
+    cap: MAX_DRONES,
+  }),
   row({ id: 'cargo-bay', name: 'CARGO BAY', cost: [{ item: 'frame', n: 3 }], seconds: 180, ...thing('cargo-bay', 2) }),
   row({
     id: 'tank-section',
@@ -127,7 +139,7 @@ const PART_WEIGHT_KG: Readonly<Record<PartId, number>> = (() => {
   return Object.freeze(Object.fromEntries(PART_IDS.map((p) => [p, rawKg(p)])) as Record<PartId, number>);
 })();
 
-/** What one part weighs, kg: FRAME 400, CIRCUIT 320, COIL 340, CORE 1,280. */
+/** What one part weighs, kg: FRAME 400, CIRCUIT 320, COIL 340, CORE 1,280, a MINING DRONE 1,780. */
 export function partWeightKg(p: PartId): number {
   return PART_WEIGHT_KG[p];
 }
@@ -142,6 +154,7 @@ export const ITEM_NAME: Readonly<Record<Resource | PartId, string>> = Object.fre
   circuit: 'CIRCUIT',
   coil: 'COIL',
   core: 'CORE',
+  drone: 'MINING DRONE',
 });
 
 

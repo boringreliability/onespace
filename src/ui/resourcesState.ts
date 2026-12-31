@@ -16,13 +16,15 @@
  * `resourcesKey(key, state)` turns a keydown into an event:
  *  - ← / → change the column (HOLD ↔ BUILD); standing there, or held: nothing.
  *  - ↑ / ↓ move the selection (a held arrow repeats); at either end nothing.
- *    In HOLD they run over the four resources, then the parts shown; in BUILD
+ *    In HOLD they run over the four resources, the parts shown, then the
+ *    drones at work; in BUILD
  *    over the rows shown. From a mark that is not shown (a corrupt resource
  *    counts as ice, a part not shown as silicate, a recipe not shown as
  *    REFINE) the event names the row it lands on, so the stale mark is
  *    replaced.
  *  - Enter (or NumpadEnter, the same key: open choice 3): on a resource the
- *    beam takes it; on a part nothing; on a printer row `build` (also when it
+ *    beam takes it; on a part nothing, but a MINING DRONE is set out (`place`),
+ *    and on a drone at work `pack` (the screen asks first when its store is lost); on a printer row `build` (also when it
  *    would be refused: the printer answers); on REFINE / REPAIR nothing.
  *    Held: nothing. Neither is bound in flight (D14).
  *  - O: a resource: throw out JETTISON_STEP_KG of it — always the step; the
@@ -45,7 +47,10 @@ import { RESOURCES_KEY, actionForKey } from '@/core/Input';
 import type { Resource } from '@/gen/belt';
 import type { ActionState } from '@/game/Mining';
 import type { PrinterView } from '@/game/Printer';
-import { formatKg } from '@/game/miningRules';
+import type { DroneRefusal, DroneView } from '@/game/Drones';
+import { MINE_MIN_KG, OCCUPIED_TEXT, formatKg, refusalText as missText, type MiningRefusal } from '@/game/miningRules';
+import { DRONE_STATUS_TEXT } from '@/game/places';
+import { DRONE_STORE_KG } from '@/ship/drone';
 import { JETTISON_STEP_KG } from '@/ship/cargo';
 import { isBuildRefusal, isPartId, isPrintId, refusalText, type BuildRefusal } from '@/ship/printRules';
 import { ITEM_NAME, PART_IDS, RECIPES, costText, partWeightKg, recipe, type PartId, type PrintId, type RecipeId } from '@/ship/recipes';
@@ -88,6 +93,22 @@ export const RESOURCES_FOOTER =
 /** [v5] A row whose recipe the ship has not found. */
 export const UNKNOWN_TEXT = 'UNKNOWN';
 
+/** [v5] Sub-plan 4: a drone's state as this screen words it, and why one cannot be set out or packed down. */
+const PACK_REFUSAL: Readonly<Record<DroneRefusal, string>> = {
+  elsewhere: 'NOT IN THIS SYSTEM',
+  range: 'OUT OF RANGE',
+  speed: 'MATCH SPEED',
+  'hold-full': 'HOLD FULL',
+};
+
+export function packRefusalText(r: DroneRefusal): string {
+  return `CANNOT PACK DOWN — ${PACK_REFUSAL[r]}`;
+}
+
+export function placeRefusalText(r: MiningRefusal | 'cruise' | 'jump', beam: Resource): string {
+  return `CANNOT SET OUT — ${r === 'cruise' || r === 'jump' ? OCCUPIED_TEXT[r] : missText(r, beam)}`;
+}
+
 export type ResourcesColumn = 'hold' | 'build';
 
 /** What a printer row says when the screen is given no refusal rule: never a false READY. */
@@ -112,6 +133,9 @@ export interface ResourcesView {
   parts: ReadonlyArray<{ part: PartId; text: string; selected: boolean }>;
   build: ReadonlyArray<{ id: RecipeId; label: string; cost: string; status: string; tone: ActionTone; selected: boolean }>;
   printers: readonly string[];
+  /** [v5] Sub-plan 4: the mine drones at work, and what Enter does with the drone marked (null: none is). */
+  drones: ReadonlyArray<{ id: string; name: string; resource: string; store: string; status: string; place: string; tone: ActionTone; selected: boolean }>;
+  note: string | null;
   column: ResourcesColumn;
   footer: string;
 }
@@ -123,6 +147,9 @@ interface Marks {
   readonly column?: ResourcesColumn;
   /** The part marked in HOLD; a part not shown counts as silicate. */
   readonly part?: PartId | null;
+  /** [v5] Sub-plan 4: the mine drones at work, rows under PARTS in the HOLD column's order, and the one marked. */
+  readonly drones?: readonly DroneView[];
+  readonly drone?: string | null;
   /** The row marked in BUILD; omitted or not shown counts as REFINE. */
   readonly recipe?: RecipeId;
   /** The print recipes known; omitted is none. A whitelist of print ids. */
@@ -145,6 +172,11 @@ export interface ResourcesViewInput extends Marks {
   /** Why a print recipe may not start now; null when it may. */
   readonly refusal?: (id: PrintId) => BuildRefusal | null;
   readonly printers?: readonly PrinterView[];
+  /** [v5] Why the drone in the hold cannot be set out now, why the marked one cannot be packed down; null: it can. */
+  readonly placeRefusal?: MiningRefusal | 'cruise' | 'jump' | null;
+  readonly packRefusal?: DroneRefusal | null;
+  /** The marked drone's store would be lost and Enter has been pressed once. */
+  readonly confirming?: boolean;
 }
 
 export type ResourcesEvent =
@@ -156,7 +188,10 @@ export type ResourcesEvent =
   | { kind: 'select-part'; part: PartId }
   | { kind: 'select-recipe'; recipe: RecipeId }
   | { kind: 'build'; recipe: PrintId }
-  | { kind: 'jettison-part'; part: PartId; count: number };
+  | { kind: 'jettison-part'; part: PartId; count: number }
+  | { kind: 'select-drone'; drone: string }
+  | { kind: 'place' }
+  | { kind: 'pack'; drone: string };
 
 export interface ResourcesKeyInput {
   readonly code: string;
@@ -226,14 +261,15 @@ function shownRecipes(m: Marks): RecipeId[] {
   return RECIPES.filter((r) => r.by === 'hand' || (isPrintId(r.id) && known.includes(r.id))).map((r) => r.id);
 }
 
-/** A HOLD row: a resource line or a part line. */
-type HoldRow = { kind: 'resource'; resource: Resource } | { kind: 'part'; part: PartId };
+/** A HOLD row: a resource line, a part line or a mine drone at work. */
+type HoldRow = { kind: 'resource'; resource: Resource } | { kind: 'part'; part: PartId } | { kind: 'drone'; drone: string };
 
-/** The HOLD rows in key order: the four resources, then the parts shown. */
-function holdRows(parts: readonly PartId[]): HoldRow[] {
+/** The HOLD rows in key order: the four resources, the parts shown, the drones. */
+function holdRows(parts: readonly PartId[], drones: readonly DroneView[]): HoldRow[] {
   return [
     ...RESOURCE_ORDER.map((resource): HoldRow => ({ kind: 'resource', resource })),
     ...parts.map((part): HoldRow => ({ kind: 'part', part })),
+    ...drones.map((d): HoldRow => ({ kind: 'drone', drone: d.id })),
   ];
 }
 
@@ -242,8 +278,16 @@ function partMarked(m: Marks): boolean {
   return m.part !== null && m.part !== undefined;
 }
 
-/** Where the HOLD mark stands: a shown part; silicate for a part not shown; else the resource (ice for a corrupt one). */
+function droneMarked(m: Marks): boolean {
+  return m.drone !== null && m.drone !== undefined;
+}
+
+/** Where the HOLD mark stands: a drone or a shown part; silicate for one not shown; else the resource (ice for a corrupt one). */
 function holdIndex(m: Marks & { readonly selected: Resource }, parts: readonly PartId[]): number {
+  if (droneMarked(m)) {
+    const at = (m.drones ?? []).findIndex((d) => d.id === m.drone);
+    return at >= 0 ? RESOURCE_ORDER.length + parts.length + at : RESOURCE_ORDER.indexOf(PART_FALLBACK);
+  }
   if (partMarked(m)) {
     const at = isPartId(m.part) ? parts.indexOf(m.part) : -1;
     return at >= 0 ? RESOURCE_ORDER.length + at : RESOURCE_ORDER.indexOf(PART_FALLBACK);
@@ -339,6 +383,17 @@ export function resourcesView(s: ResourcesViewInput): ResourcesView {
     return { id, label: r.name, cost: costText(r), status, tone, selected: i === buildAt };
   });
 
+  const droneRows = (s.drones ?? []).map((d, i) => ({
+    id: d.id,
+    name: d.name,
+    resource: NAME[d.resource],
+    store: `${formatKg(d.storeKg)} / ${formatKg(DRONE_STORE_KG)} KG`,
+    status: DRONE_STATUS_TEXT[d.status],
+    place: d.place.toUpperCase(),
+    tone: d.status === 'mining' ? ('running' as const) : ('ready' as const),
+    selected: RESOURCE_ORDER.length + parts.length + i === holdAt,
+  }));
+
   // The same words as the HUD's PRINT rows (printStatusText, one source).
   const printers = (s.printers ?? []).map((v, i) => `PRINTER ${i + 1}  ${printStatusText(v) || 'IDLE'}`);
 
@@ -350,9 +405,29 @@ export function resourcesView(s: ResourcesViewInput): ResourcesView {
     parts: partLines,
     build,
     printers,
+    drones: droneRows,
+    note: noteText(s, parts[holdAt - RESOURCE_ORDER.length] ?? null, (s.drones ?? [])[holdAt - RESOURCE_ORDER.length - parts.length] ?? null, beam),
     column,
     footer: RESOURCES_FOOTER,
   };
+}
+
+/** [v5] Sub-plan 4: what Enter does with the drone marked, or why it does nothing. */
+function noteText(s: ResourcesViewInput, part: PartId | null, drone: DroneView | null, beam: Resource): string | null {
+  if (part === 'drone') {
+    const no = s.placeRefusal === undefined ? 'no-target' : s.placeRefusal;
+    return no === null ? `ENTER SETS IT OUT AT THIS ASTEROID TO MINE ${NAME[beam]}` : placeRefusalText(no, beam);
+  }
+  if (!drone) return null;
+  const no = s.packRefusal === undefined ? 'range' : s.packRefusal;
+  if (no !== null) return packRefusalText(no);
+  if (s.confirming) return `${formatKg(drone.storeKg)} KG ${NAME[drone.resource]} WILL BE LOST — ENTER AGAIN TO PACK DOWN`;
+  return losesStore(drone) ? `ENTER PACKS IT DOWN — ITS STORE WILL BE LOST` : 'ENTER PACKS IT DOWN';
+}
+
+/** Packed down now, it would leave something behind. */
+export function losesStore(d: Pick<DroneView, 'storeKg'>): boolean {
+  return d.storeKg >= MINE_MIN_KG;
 }
 
 const NONE: Readonly<ResourcesKeyResult> = Object.freeze({ event: null, preventDefault: true });
@@ -374,11 +449,15 @@ function step(code: string, i: number, length: number): number {
 
 function holdArrow(k: ResourcesKeyInput, s: ResourcesKeyState): ResourcesKeyResult {
   const parts = shownParts(s);
-  const rows = holdRows(parts);
+  const rows = holdRows(parts, s.drones ?? []);
   const target = rows[step(k.code, holdIndex(s, parts), rows.length)]!;
-  const marked = partMarked(s);
+  const marked = partMarked(s) || droneMarked(s);
+  if (target.kind === 'drone') {
+    if (target.drone === s.drone) return { ...NONE };
+    return act({ kind: 'select-drone', drone: target.drone });
+  }
   if (target.kind === 'part') {
-    if (marked && target.part === s.part) return { ...NONE };
+    if (!droneMarked(s) && target.part === s.part) return { ...NONE };
     return act({ kind: 'select-part', part: target.part });
   }
   if (!marked && target.resource === s.selected) return { ...NONE };
@@ -419,12 +498,15 @@ export function resourcesKey(k: ResourcesKeyInput, s: ResourcesKeyState): Resour
   }
 
   const parts = shownParts(s);
-  const row = holdRows(parts)[holdIndex(s, parts)]!;
+  const row = holdRows(parts, s.drones ?? [])[holdIndex(s, parts)]!;
   switch (k.code) {
     case 'Enter':
     case 'NumpadEnter':
-      return row.kind === 'resource' ? act({ kind: 'beam', resource: row.resource }) : { ...NONE };
+      if (row.kind === 'resource') return act({ kind: 'beam', resource: row.resource });
+      if (row.kind === 'drone') return act({ kind: 'pack', drone: row.drone });
+      return row.part === 'drone' ? act({ kind: 'place' }) : { ...NONE };
     case JETTISON_CODE: {
+      if (row.kind === 'drone') return { ...NONE };
       if (row.kind === 'part') {
         return act({ kind: 'jettison-part', part: row.part, count: k.shift ? heldCount(s.parts, row.part) : 1 });
       }

@@ -26,6 +26,7 @@ import type { Resource } from '@/gen/belt';
 import type { Hud } from '@/ui/Hud';
 import { actionRows } from '@/ui/actionRows';
 import type { PrinterView } from '@/game/Printer';
+import { isDroneId } from '@/ship/drone';
 import { PrintRowsBuffer } from '@/ui/printRows';
 
 export interface ActionFeedOptions {
@@ -55,7 +56,7 @@ export class ActionFeed implements GameModule {
     const { hud, mining, targeting } = this.opts;
     hud.setActions(actionRows(this.status, mining.beamResource));
     const id = targeting.targetId;
-    hud.setSpeedOk(id !== null && (id.startsWith('ast:') || id.startsWith('wreck:')) ? mining.speedOk : null);
+    hud.setSpeedOk(id !== null && (id.startsWith('ast:') || id.startsWith('wreck:') || isDroneId(id)) ? mining.speedOk : null);
     const printer = this.opts.printer;
     if (printer && hud.setPrintRows) hud.setPrintRows(this.prints.rowsFor(printer.slots()));
   }

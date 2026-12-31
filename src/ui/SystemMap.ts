@@ -33,7 +33,7 @@ import { orbitalPosition } from '@/gen/orbit';
 import { AU, SOLAR_RADIUS, type PlanetSpec, type StarSystemSpec } from '@/gen/types';
 import { FIELD_ARRIVAL_GAP_KM, cruiseEtaSeconds, cruiseTravelSeconds } from '@/ship/CruiseDrive';
 import type { Universe } from '@/game/Universe';
-import type { Sites } from '@/game/Sites';
+import type { Places } from '@/game/places';
 import { UNSCANNED, type KnowledgeSource } from '@/game/Knowledge';
 import { Vector2 } from 'three';
 import { bodyTargetId } from '@/game/targets';
@@ -134,7 +134,7 @@ export function formatRange(km: number): string {
 export interface SystemMapOptions {
   readonly universe: Universe;
   /** [v5] Sub-plan 2: the wrecks and outposts the player knows of, and the worlds a wreck points to. */
-  readonly sites?: Pick<Sites, 'targets' | 'suspects' | 'siteWorld' | 'siteName' | 'siteKind' | 'cruiseTarget'> | null;
+  readonly sites?: Pick<Places, 'targets' | 'suspects' | 'siteWorld' | 'siteName' | 'siteKind' | 'cruiseTarget'> | null;
   readonly mount?: HTMLElement;
   /** [v5] Sub-plan 3: what is known of each world. Absent: everything. */
   readonly knowledge?: KnowledgeSource;
@@ -144,6 +144,10 @@ export interface SystemMapOptions {
 export function stowsGalaxy(e: { readonly code: string; readonly target: unknown }): boolean {
   return e.code === 'KeyM' && (e.target as { tagName?: string } | null)?.tagName !== 'INPUT';
 }
+
+/** Marks closer than this on the chart share a place; the height of one name. */
+const MARK_NEAR = 24;
+const MARK_LINE = 14;
 
 export class SystemMap implements GameModule {
   readonly name = 'system-map';
@@ -519,6 +523,7 @@ export class SystemMap implements GameModule {
         return node;
       });
     }
+    const drawn: Array<{ x: number; y: number }> = [];
     for (const m of this.marks) {
       const shown = sites.siteWorld(m.site, this.markAt);
       m.el.style.display = shown ? '' : 'none';
@@ -531,7 +536,11 @@ export class SystemMap implements GameModule {
       m.el.setAttribute('data-on', this.markSelected === m.id ? '1' : '0');
       // Above the point: the world's or the belt's own label is to its right.
       m.label.setAttribute('x', this.markXy.x.toFixed(2));
-      m.label.setAttribute('y', (this.markXy.y - 15).toFixed(2));
+      // Several in one field (a wreck, the drones at it): their names stack upwards.
+      const { x, y } = this.markXy;
+      const under = drawn.filter((p) => Math.hypot(p.x - x, p.y - y) < MARK_NEAR).length;
+      drawn.push({ x, y });
+      m.label.setAttribute('y', (y - 15 - under * MARK_LINE).toFixed(2));
     }
   }
   private readonly markAt = new Vector3();

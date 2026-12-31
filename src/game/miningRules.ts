@@ -33,6 +33,8 @@ export const REFINE_ACTION_S = recipe('refine').seconds;
 export const REPAIR_ACTION_S = recipe('repair').seconds;
 /** One wreck emptied, sim seconds (v5 sub-plan 2, S2). */
 export const SALVAGE_ACTION_S = 20;
+/** v5 sub-plan 4: B at a mine drone, simulated seconds. */
+export const HAUL_ACTION_S = 5;
 
 /**
  * `'not-here'` (plan 6): the rock lacks the chosen resource. `mayMine` never
@@ -119,9 +121,16 @@ export const MINING_ABORTED_TEXT = 'MINING ABORTED';
 export const REFINING_ABORTED_TEXT = 'REFINING ABORTED';
 export const REPAIR_ABORTED_TEXT = 'REPAIR ABORTED';
 export const SALVAGE_ABORTED_TEXT = 'SALVAGE ABORTED';
+export const HAUL_ABORTED_TEXT = 'COLLECTING ABORTED';
 
 export function minedLog(kg: number, r: Resource): string {
   return `MINED · ${formatKg(kg)} KG ${r.toUpperCase()}`;
+}
+
+/** v5 sub-plan 4: what came aboard from a drone, and what did not fit. */
+export function hauledLog(kg: number, r: Resource, leftKg: number): string {
+  const rest = leftKg >= MINE_MIN_KG ? ` · ${formatKg(leftKg)} KG LEFT IN THE DRONE` : '';
+  return `COLLECTED · ${formatKg(kg)} KG ${r.toUpperCase()}${rest}`;
 }
 
 export function refinedLog(fuelKg: number): string {
@@ -132,8 +141,8 @@ export function repairedLog(restoredFrac: number): string {
   return `REPAIRED · TANK +${Math.round(restoredFrac * 100)} %`;
 }
 
-/** `'salvaged'` [v5]: the wreck is empty (game/Sites.ts). */
-export type MiningRefusal = MayMineReason | 'salvaged' | NonNullable<CargoResult['reason']>;
+/** `'salvaged'` [v5]: the wreck is empty (game/Sites.ts). `'store-empty'`: so is the drone (game/Drones.ts). */
+export type MiningRefusal = MayMineReason | 'salvaged' | 'store-empty' | NonNullable<CargoResult['reason']>;
 
 /**
  * One log line per refusal reason, the gate's and the hold's. `'not-here'` is
@@ -149,6 +158,7 @@ export const REFUSAL_LOG: Readonly<Record<Exclude<MiningRefusal, 'not-here'>, st
   'hold-full': 'HOLD FULL',
   depleted: 'DEPLETED',
   salvaged: 'ALREADY SALVAGED',
+  'store-empty': 'DRONE STORE EMPTY',
   'nothing-to-refine': 'NO ICE',
   'tank-full': 'TANK FULL',
   insufficient: `NEED ${formatKg(REPAIR_METAL_KG)} KG METAL · ${formatKg(REPAIR_SILICATE_KG)} KG SILICATE`,

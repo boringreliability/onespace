@@ -82,7 +82,11 @@ export class Printer implements GameModule {
   /** [v5] Task 8 review M3: the last `slots()` answer, handed out again while it still says the same. */
   private lastSlots: readonly PrinterView[] = Object.freeze([]);
 
-  constructor(opts: { universe: PrinterWorld; onPaid?: () => void }) {
+  /** v5 sub-plan 4: the mine drones at work count towards MAX_DRONES. */
+  private readonly dronesOut: (() => number) | undefined;
+
+  constructor(opts: { universe: PrinterWorld; onPaid?: () => void; dronesOut?: () => number }) {
+    this.dronesOut = opts.dronesOut;
     this.universe = opts.universe;
     this.onPaid = opts.onPaid;
   }
@@ -102,6 +106,7 @@ export class Printer implements GameModule {
       building: this.building(),
       printers: ship.stats.printers,
       hold: this.universe.cargo ?? NO_HOLD,
+      dronesOut: this.dronesOut?.() ?? 0,
     });
   }
 

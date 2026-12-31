@@ -54,6 +54,11 @@ import { Mining, type MiningOptions } from '@/game/Mining';
 import { RecoveryCut } from '@/game/RecoveryCut';
 import { Universe } from '@/game/Universe';
 import { fyssField, nodeCtx } from '@/game/testing/beltFixture';
+import { Belt } from './Belt';
+import { Drones } from './Drones';
+import type { Save } from '@/save/schema';
+import { mergeCritical } from '@/save/bootLoad';
+import { fieldRocks } from '@/gen/belt';
 import { WorldState, type MinedEntry } from '@/game/worldState';
 import type { AsteroidSpec } from '@/gen/belt';
 import { applyCargoAction } from '@/ship/cargo';
@@ -401,7 +406,7 @@ describe('SaveGame — autosave (memoryStore)', () => {
     r.tick();
     await flush();
     expect(r.s.saved).toHaveLength(1);
-    expect(SaveV5Schema.safeParse(r.s.saved[0]).success).toBe(true);
+    expect(SaveV6Schema.safeParse(r.s.saved[0]).success).toBe(true);
   });
 
   it('Given a mine completes (cargo:action, then recordMined), When SaveGame ticks, Then a save is written holding the cargo mine AND the mined entry — not half a mine', async () => {
@@ -1408,7 +1413,7 @@ describe('R25 I4b — world entries are aggregated per (asteroid, resource) in a
       [b, 'ice', 100, WALL + 4_000],
     ]);
     expect(s.actions.filter(isMined)).toHaveLength(5);
-    expect(SaveV5Schema.safeParse(s).success).toBe(true);
+    expect(SaveV6Schema.safeParse(s).success).toBe(true);
     const loaded = new WorldState({ orbitSeconds: () => 0, wallMs: () => 0 });
     loaded.restore(s.world.entries);
     expect(loaded.depleted(a)).toEqual(r.g.worldState.depleted(a));
@@ -1966,13 +1971,13 @@ describe('SaveGame — a new game starts the play clock at 0 (Task 1 review, Tas
 // v5 sub-plan 1, Task 5 (phase A): the current schema, read at run time until
 // schema.ts exports it, so `tsc` stays clean before phase B. Used only inside
 // tests, after this module has run.
-const SaveV5Schema = {
+const SaveV6Schema = {
   safeParse: (x: unknown): { success: boolean } => v4Schema().safeParse(x),
   parse: (x: unknown): unknown => v4Schema().parse(x),
 };
 function v4Schema(): { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown } {
-  const s = (schemaModule as unknown as Record<string, unknown>).SaveV5Schema;
-  if (!s) throw new Error('src/save/schema.ts does not export SaveV5Schema yet');
+  const s = (schemaModule as unknown as Record<string, unknown>).SaveV6Schema;
+  if (!s) throw new Error('src/save/schema.ts does not export SaveV6Schema yet');
   return s as { safeParse(x: unknown): { success: boolean }; parse(x: unknown): unknown };
 }
 
@@ -2272,7 +2277,7 @@ describe('plan 1 task 9 — a gapped autosave whose save cannot be built', () =>
       r.play(5, 0.5);
     });
     expect(r.s.saved).toHaveLength(1);
-    expect(SaveV5Schema.safeParse(r.s.saved[0]).success).toBe(true);
+    expect(SaveV6Schema.safeParse(r.s.saved[0]).success).toBe(true);
   });
 
   it('Given buildSave throws on a mine\'s autosave, When the cause is gone, Then the save that follows holds the mine (the cargo mine and the mined entry)', async () => {
@@ -2407,5 +2412,73 @@ describe("v5 sub-plan 3 — a world learned asks for a save ('scan', gapped like
     r.tick();
     await flush();
     expect(r.s.saved).toHaveLength(1);
+  });
+});
+
+describe('v5 sub-plan 4 — live drones through the real save (D7, D9)', () => {
+  function working() {
+    const g = live();
+    const belt = new Belt({ universe: g.u, worldState: g.worldState });
+    belt.update(0, g.ctx);
+    const at: { sg?: SaveGame } = {};
+    const drones = new Drones({ universe: g.u, belt, worldState: g.worldState, onAct: () => at.sg?.criticalActions() });
+    (g.w as { drones?: Drones }).drones = drones;
+    const r = rig({ g });
+    at.sg = r.sg;
+    const sys = g.u.system!;
+    const rock = fieldRocks(sys.id, sys.seed, 3).reduce((a, b) => (b.composition.metal > a.composition.metal ? b : a));
+    g.u.cargo!.restore({}, { drone: 1 });
+    expect(drones.place(rock.id, 'metal')).toBe('drone:1');
+    const mineFor = (s: number): void => {
+      (g.u as unknown as { playTime: number }).playTime += s;
+      drones.update(s, g.ctx);
+    };
+    const sum = (s: Save): number =>
+      s.ship.cargo.metal + s.world.drones.reduce((k, d) => k + d.storeKg, 0) - s.world.entries.reduce((k, e) => k + (e.resource === 'metal' ? e.kg : 0), 0);
+    return { ...r, drones, mineFor, sum, rock };
+  }
+  const merged = (r: ReturnType<typeof working>, base: Save): Save => mergeCritical(structuredClone(base), r.wal.readTagged().critical);
+
+  it('Given a save, When it is applied to a new game, Then the drone stands there with its store and the rock is as it was', async () => {
+    const r = working();
+    r.mineFor(120);
+    expect(await r.sg.saveNow('manual')).toBe(true);
+    const saved = r.s.saved.at(-1)! as unknown as Save;
+    expect(saved.world.drones).toMatchObject([{ id: 'drone:1', storeKg: expect.closeTo(1_200, 6) }]);
+    const back = working();
+    back.drones.restore(saved.world.drones);
+    expect(back.drones.snapshot()).toEqual(saved.world.drones);
+    expect(r.sum(saved)).toBeCloseTo(0, 6);
+  });
+
+  it('Given an autosave still on its way to the store, When a collection is made and the tab dies, Then no metal has come from nowhere', async () => {
+    const r = working();
+    await r.sg.saveNow('interval');
+    const durable = structuredClone(r.s.saved.at(-1)!) as unknown as Save;
+    r.mineFor(50);
+    const release = r.s.hold();
+    const pending = r.sg.saveNow('interval');
+    await flush();
+    r.mineFor(1);
+    expect(r.drones.haul('drone:1')).toBeCloseTo(510, 6);
+    // The crash: the store has only the save before.
+    const back = merged(r, durable);
+    expect(back.ship.cargo.metal).toBeCloseTo(510, 6);
+    expect(r.sum(back)).toBeCloseTo(0, 6);
+    release();
+    await pending;
+    // And had the save landed, the same.
+    const after = merged(r, r.s.saved.at(-1)! as unknown as Save);
+    expect(after.ship.cargo.metal).toBeCloseTo(510, 6);
+    expect(r.sum(after)).toBeCloseTo(0, 6);
+  });
+
+  it('Given a drone set out, Then an autosave is wanted by itself', async () => {
+    const r = working();
+    const n = r.s.attempts.length;
+    r.play(30);
+    await flush();
+    expect(r.s.attempts.length).toBeGreaterThan(n);
+    expect((r.s.saved.at(-1)! as unknown as Save).world.drones).toHaveLength(1);
   });
 });

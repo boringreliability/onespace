@@ -51,12 +51,13 @@ import type { EngineContext, GameModule } from '@/core/Engine';
 import { bus } from '@/core/EventBus';
 import { modes, type Mode } from '@/core/Modes';
 import type { Resource } from '@/gen/belt';
-import type { ActionState, MiningKind } from '@/game/Mining';
+import type { ActionState, Mining, MiningKind } from '@/game/Mining';
 import { OCCUPIED_TEXT, formatKg } from '@/game/miningRules';
 import { registerShot } from '@/game/Shots';
 import { requestPointerLockQuietly } from '@/ui/pointerLock';
 import type { Lead } from '@/game/Sites';
 import type { Printer, PrinterView } from '@/game/Printer';
+import type { Drones } from '@/game/Drones';
 import { applyBuildAction, applyCargoAction, type Cargo } from '@/ship/cargo';
 import { buildRefusal, type BuildRefusal, type HoldView } from '@/ship/printRules';
 import { ITEM_NAME, PRINT_IDS, type PartId, type PrintId, type RecipeId } from '@/ship/recipes';
@@ -65,6 +66,9 @@ import type { Propellant } from '@/ship/propellant';
 import {
   RESOURCE_ORDER,
   holdMassKg,
+  losesStore,
+  packRefusalText,
+  placeRefusalText,
   resourcesKey,
   resourcesView,
   type ResourcesColumn,
@@ -79,6 +83,9 @@ export const RESOURCES_TITLE = 'RESOURCES';
 export const RESOURCES_COLUMNS: readonly string[] = Object.freeze(['HOLD', 'BEAM', 'BUILD']);
 /** [v5] The heading over the parts held, under HOLD (verbatim). */
 export const RESOURCES_PARTS_HEADING = 'PARTS';
+
+/** [v5] The heading over the mine drones at work (verbatim). */
+export const RESOURCES_DRONES_HEADING = 'DRONES';
 
 /** Seconds for the sheet to fade, as the pause sheet. */
 const FADE = 0.18;
@@ -108,6 +115,9 @@ export interface ResourcesOptions {
     readonly beamResource: Resource;
     setBeamResource(r: Resource): void;
     status(kind: MiningKind): ActionState;
+    /** [v5] Sub-plan 4: the rock targeted, and why a mine drone cannot be set out at it. */
+    readonly rockTarget?: string | null;
+    placeRefusal?(): ReturnType<Mining['placeRefusal']>;
   };
   readonly cruise: { readonly busy: boolean };
   readonly warp: { readonly phase: string };
@@ -131,10 +141,12 @@ export interface ResourcesOptions {
   readonly canvas?: { requestPointerLock?: () => unknown } | null;
   /** [v5] Sub-plan 2: the next step towards CORE (`Sites` satisfies it). Optional: no lead line. */
   readonly sites?: { lead(): Lead | null } | null;
+  /** [v5] Sub-plan 4: the mine drones (`Drones` satisfies it). Optional: none, and none can be set out. */
+  readonly drones?: Pick<Drones, 'list' | 'place' | 'packRefusal' | 'pack'> | null;
 }
 
 const EMPTY_HOLD: Readonly<Record<Resource, number>> = Object.freeze({ ice: 0, rare: 0, metal: 0, silicate: 0 });
-const NO_PARTS: Readonly<Record<PartId, number>> = Object.freeze({ frame: 0, circuit: 0, coil: 0, core: 0 });
+const NO_PARTS: Readonly<Record<PartId, number>> = Object.freeze({ frame: 0, circuit: 0, coil: 0, core: 0, drone: 0 });
 const NOTHING_KNOWN: readonly PrintId[] = Object.freeze([]);
 const CORE_LACKED: readonly PrintId[] = Object.freeze(['core'] as const);
 /** The refusal row without a printer (liveView never asks then; a safe answer if it did). */
@@ -170,6 +182,9 @@ export class Resources implements GameModule {
    */
   private column: ResourcesColumn = 'hold';
   private part: PartId | null = null;
+  /** [v5] Sub-plan 4: the mine drone marked in HOLD, and whether its Enter asked to lose the store. */
+  private drone: string | null = null;
+  private confirming = false;
   private recipe: RecipeId = 'refine';
 
   private root: HTMLDivElement | null = null;
@@ -187,6 +202,9 @@ export class Resources implements GameModule {
   private partRows: PartRowEls[] = [];
   private buildBox: HTMLElement | null = null;
   private buildRows: BuildRowEls[] = [];
+  private droneBox: HTMLElement | null = null;
+  private droneRows: HTMLElement[][] = [];
+  private noteEl: HTMLElement | null = null;
   private printBox: HTMLElement | null = null;
   private printLines: HTMLElement[] = [];
   /** The marked row as last drawn ("column:index"), so it is scrolled into view only when it moves. */
@@ -232,6 +250,9 @@ export class Resources implements GameModule {
     this.buildRows = [];
     this.printBox = null;
     this.printLines = [];
+    this.droneBox = null;
+    this.droneRows = [];
+    this.noteEl = null;
   }
 
   update(dt: number, ctx: EngineContext): void {
@@ -243,6 +264,7 @@ export class Resources implements GameModule {
     if (to === 'resources') {
       this.shot = false;
       this.stale = new Set(this.down);
+      this.confirming = false;
       this.render();
     }
     // Back to flight it fades (update ticks there); into a review shot, which
@@ -275,6 +297,8 @@ export class Resources implements GameModule {
         parts: this.parts(),
         column: this.column,
         part: this.part,
+        drones: this.opts.drones?.list() ?? [],
+        drone: this.drone,
         recipe: this.recipe,
         known: this.known(),
         unknown: this.unknown(),
@@ -322,14 +346,50 @@ export class Resources implements GameModule {
   }
 
   private apply(e: ResourcesEvent): void {
+    // Asked, then anything but Enter on it again: not confirmed.
+    const confirmed = this.confirming && e.kind === 'pack';
+    this.confirming = false;
     switch (e.kind) {
       case 'select':
         this.selected = e.resource;
         this.part = null;
+        this.drone = null;
         break;
       case 'select-part':
         this.part = e.part;
+        this.drone = null;
         break;
+      case 'select-drone':
+        this.drone = e.drone;
+        this.part = null;
+        break;
+      case 'place': {
+        const { mining, drones } = this.opts;
+        const no = mining.placeRefusal ? mining.placeRefusal() : 'no-target';
+        if (no !== null) this.refuse(placeRefusalText(no, mining.beamResource));
+        else if (drones?.place(mining.rockTarget ?? '', mining.beamResource) && !(this.opts.universe.cargo?.parts('drone') ?? 0)) {
+          // The last one: its line is gone. The mark goes to what it mines, where Enter changes nothing.
+          this.part = null;
+          this.selected = mining.beamResource;
+        }
+        // A part waiting in a printer takes the room.
+        this.opts.printer?.settle();
+        break;
+      }
+      case 'pack': {
+        const drones = this.opts.drones;
+        const d = drones?.list().find((x) => x.id === e.drone);
+        if (!drones || !d) break;
+        const no = drones.packRefusal(e.drone);
+        if (no !== null) this.refuse(packRefusalText(no));
+        else if (losesStore(d) && !confirmed) this.confirming = true;
+        else if (drones.pack(e.drone)) {
+          // The mark goes with it, to the line it became.
+          this.drone = null;
+          this.part = 'drone';
+        }
+        break;
+      }
       case 'select-recipe':
         this.recipe = e.recipe;
         break;
@@ -416,6 +476,11 @@ export class Resources implements GameModule {
       repair: mining.status('repair'),
       column: this.column,
       part: this.part,
+      drones: this.opts.drones?.list() ?? [],
+      drone: this.drone,
+      confirming: this.confirming,
+      placeRefusal: mining.placeRefusal?.(),
+      packRefusal: this.drone !== null ? this.opts.drones?.packRefusal(this.drone) : undefined,
       recipe: this.recipe,
       known: this.known(),
       unknown: this.unknown(),
@@ -518,6 +583,22 @@ export class Resources implements GameModule {
       if (row.selected) marked = els.label;
     });
 
+    // [v5] Sub-plan 4: the drones at work, and what Enter does with the one marked.
+    this.fitDrones(v.drones.length);
+    v.drones.forEach((d, i) => {
+      const cells = this.droneRows[i]!;
+      [d.selected ? '▸' : '', d.name, d.resource, d.store, d.status, d.place].forEach((text, c) => {
+        cells[c]!.textContent = text;
+        cells[c]!.classList.toggle('is-selected', d.selected);
+      });
+      cells[4]!.dataset.tone = d.tone;
+      if (d.selected) marked = cells[1]!;
+    });
+    if (this.noteEl) {
+      this.noteEl.textContent = v.note ?? '';
+      this.noteEl.style.display = v.note === null ? 'none' : '';
+    }
+
     // The printer lines, above the footer.
     this.fitPrinters(v.printers.length);
     v.printers.forEach((text, i) => {
@@ -533,7 +614,9 @@ export class Resources implements GameModule {
     if (v.column === 'build') at = v.build.findIndex((r) => r.selected);
     else {
       const part = v.parts.findIndex((p) => p.selected);
-      at = part >= 0 ? v.hold.length + part : v.hold.findIndex((r) => r.selected);
+      const drone = v.drones.findIndex((d) => d.selected);
+      if (drone >= 0) at = v.hold.length + v.parts.length + drone;
+      else at = part >= 0 ? v.hold.length + part : v.hold.findIndex((r) => r.selected);
     }
     const mark = `${v.column}:${at}`;
     if (mark === this.lastMark) return;
@@ -584,6 +667,16 @@ export class Resources implements GameModule {
       cost: this.cell(box, 'os-rs-use-cost', i + 2),
       status: this.cell(box, 'os-rs-use-status', i + 2),
     }));
+  }
+
+  /** [v5] DRONES: `n` rows of mark, name, resource, store, state and place; the heading only with some. */
+  private fitDrones(n: number): void {
+    const box = this.droneBox;
+    if (!box || n === this.droneRows.length) return;
+    for (const r of this.droneRows) for (const c of r) c.remove();
+    box.style.display = n > 0 ? '' : 'none';
+    const cols = ['mark', 'name', 'resource', 'store', 'status', 'place'];
+    this.droneRows = Array.from({ length: n }, (_, i) => cols.map((c) => this.cell(box, `os-rs-dr-${c}`, i + 2)));
   }
 
   /** The printer lines: one per slot. */
@@ -680,6 +773,20 @@ export class Resources implements GameModule {
     grid.appendChild(build);
     this.buildBox = build;
     this.buildRows = [];
+
+    // [v5] Sub-plan 4: DRONES, the width of the sheet, hidden with none at work; under it the note.
+    this.droneBox = document.createElement('div');
+    this.droneBox.className = 'os-rs-drones';
+    this.droneBox.style.display = 'none';
+    const dronesHead = document.createElement('div');
+    dronesHead.className = 'os-rs-col os-rs-dr-head';
+    dronesHead.textContent = RESOURCES_DRONES_HEADING;
+    this.droneBox.appendChild(dronesHead);
+    sheet.appendChild(this.droneBox);
+    this.droneRows = [];
+    this.noteEl = document.createElement('div');
+    this.noteEl.className = 'os-rs-note';
+    sheet.appendChild(this.noteEl);
 
     // The printer lines, between the grid and the footer.
     this.printBox = document.createElement('div');
@@ -841,7 +948,7 @@ export function registerResourcesShots(screen: Resources): void {
             refine: READY,
             repair: blocked('nothing-to-repair'),
           },
-          { frame: 3, circuit: 1, coil: 0, core: 0 },
+          { frame: 3, circuit: 1, coil: 0, core: 0, drone: 0 },
           [{ slot: 0, recipe: 'frame', progress: 0.625, waiting: false }],
         ),
       );
@@ -866,7 +973,7 @@ export function registerResourcesShots(screen: Resources): void {
             refine: READY,
             repair: blocked('nothing-to-repair'),
           },
-          { frame: 4, circuit: 2, coil: 1, core: 0 },
+          { frame: 4, circuit: 2, coil: 1, core: 0, drone: 0 },
           [{ slot: 0, recipe: 'coil', progress: 1, waiting: true }, IDLE_PRINTER(1)],
           { ...NOTHING_INSTALLED, printer: 1 },
         ),
@@ -959,6 +1066,23 @@ const CSS = /* css */ `
 .os-rs-use-cost.is-selected { color: #cfd8dc; }
 .os-rs-use-status[data-tone="ready"] { color: var(--amber); }
 .os-rs-use-status[data-tone="running"] { color: var(--amber-hi); text-shadow: 0 0 6px rgba(255,180,84,0.4); }
+/* [v5] Sub-plan 4: the mine drones at work, and the line that says what Enter does. */
+.os-rs-drones {
+  margin-top: 16px; display: grid; column-gap: 18px; row-gap: 5px;
+  grid-template-columns: 1.6em repeat(4, max-content) 1fr;
+  color: #a7b0b5; font-size: 11px; letter-spacing: 0.08em;
+}
+.os-rs-drones > * { white-space: nowrap; }
+.os-rs-dr-head { grid-column: 1 / 7; }
+.os-rs-dr-mark { grid-column: 1; color: var(--amber); }
+.os-rs-dr-name { grid-column: 2; }
+.os-rs-dr-resource { grid-column: 3; }
+.os-rs-dr-store { grid-column: 4; text-align: right; }
+.os-rs-dr-status { grid-column: 5; color: var(--amber); }
+.os-rs-dr-status[data-tone="running"] { color: #a7b0b5; }
+.os-rs-dr-place { grid-column: 6; color: #7d858d; overflow: hidden; text-overflow: ellipsis; }
+.os-rs-dr-name.is-selected { color: var(--amber); text-shadow: 0 0 6px rgba(255,180,84,0.35); }
+.os-rs-note { margin-top: 12px; color: var(--amber-hi); font-size: 11px; letter-spacing: 0.12em; }
 /* [v5] The printer lines, above the footer. Two spaces between the words are kept. */
 .os-rs-printers { margin-top: 16px; display: grid; row-gap: 4px; }
 .os-rs-printer { color: var(--amber); font-size: 11px; letter-spacing: 0.12em; white-space: pre; }

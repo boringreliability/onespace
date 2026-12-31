@@ -74,7 +74,7 @@ export class Cargo {
   constructor(capacityKg: number) {
     this.capKg = Number.isFinite(capacityKg) && capacityKg > 0 ? capacityKg : 0;
     contents.set(this, { ice: 0, metal: 0, silicate: 0, rare: 0 });
-    partsHeld.set(this, { frame: 0, circuit: 0, coil: 0, core: 0 });
+    partsHeld.set(this, { frame: 0, circuit: 0, coil: 0, core: 0, drone: 0 });
   }
 
   /** The hold's size, kg. Set by the ship's fit (setCapacity). */
@@ -383,4 +383,20 @@ export function stowParts(cargo: Cargo, parts: Partial<Record<PartId, number>>):
   const held = partsHeld.get(cargo)!;
   for (const p of PART_IDS) held[p] += wholeCount(parts[p]);
   return true;
+}
+
+/** v5 sub-plan 4: one part out of the hold, set out in space. False when there is none. Its own action announces it. */
+export function takePart(cargo: Cargo, p: PartId): boolean {
+  const held = partsHeld.get(cargo)!;
+  if (!isPartId(p) || held[p] < 1) return false;
+  held[p] -= 1;
+  return true;
+}
+
+/** v5 sub-plan 4: raw kg into the hold, as much as there is room for; what went in. Its own action announces it. */
+export function stowKg(cargo: Cargo, r: Resource, kg: number): number {
+  if (!RESOURCES.includes(r) || !Number.isFinite(kg) || kg <= 0) return 0;
+  const stowed = Math.min(kg, cargo.freeKg);
+  put(cargo, r, stowed);
+  return stowed;
 }

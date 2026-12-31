@@ -11,7 +11,7 @@
  *    — what the unchosen paid into a build is not a loss the chosen must
  *    carry (the build is the unchosen's, and it is not kept). The chosen's
  *    `parts`, `installed`, `builds` and `knownRecipes` are untouched; the rest
- *    as today; the result is checked with SaveV5Schema.
+ *    as today; the result is checked with SaveV6Schema.
  *  - `readDigest(raw)`: a digest as stored in `save_revisions` (a row from
  *    before format 3 has no `buildSpentKg`) — a missing field reads as zeros.
  *  - `cardSummary.cargoKg` counts the parts (FRAME 400, CIRCUIT 320, COIL 340).
@@ -46,10 +46,10 @@ type Digest3 = ShipDigest & { buildSpentKg?: Record<Res, number> };
 const ship3 = (s: Save): Ship3 => s.ship as unknown as Ship3;
 const at = { wallMs: 1762894760000, orbitSeconds: 8995 };
 
-/** The shared base: the v2 golden save as format 5 (the current one), metal 2 000, empty otherwise; its own log only. */
+/** The shared base: the v2 golden save as format 6 (the current one), metal 2 000, empty otherwise; its own log only. */
 function base(): Save {
   const s = structuredClone(v2golden) as unknown as Record<string, unknown> & { savedAt: object; ship: Record<string, unknown>; world: object };
-  s.format = 5;
+  s.format = 6;
   s.player = { ...(s.player as object), known: knownInFixture() };
   s.revision = 5;
   s.savedAt = { ...s.savedAt, playSeconds: 2_000 };
@@ -58,11 +58,11 @@ function base(): Save {
     cargo: { ...ZERO_RES, metal: 2_000 },
     installed: { 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 },
     inheritedDrive: true,
-    parts: { frame: 0, circuit: 0, coil: 0, core: 0 },
+    parts: { frame: 0, circuit: 0, coil: 0, core: 0, drone: 0 },
     knownRecipes: [...PRINT_IDS],
     builds: [],
   };
-  s.world = { ...s.world, sites: [] };
+  s.world = { ...s.world, sites: [], drones: [] };
   return s as unknown as Save;
 }
 
@@ -220,10 +220,10 @@ describe('resolveSameGame — the unchosen device built (Review Focus 6)', () =>
     expect(ship3(out).cargo.metal).toBe(2_000);
   });
 
-  it('Given any resolved result with builds on both sides, Then it is a valid format 5 save (SaveV5Schema)', async () => {
+  it('Given any resolved result with builds on both sides, Then it is a valid format 6 save (SaveV6Schema)', async () => {
     const schema = (await import('./schema')) as unknown as Record<string, { safeParse(x: unknown): { success: boolean } } | undefined>;
-    const v4 = schema.SaveV5Schema;
-    if (!v4) throw new Error('src/save/schema.ts does not export SaveV5Schema yet');
+    const v4 = schema.SaveV6Schema;
+    if (!v4) throw new Error('src/save/schema.ts does not export SaveV6Schema yet');
     const chosen = branch(6, (s, sh) => {
       sh.cargo.metal -= 400;
       sh.builds = [{ recipe: 'frame', remainingS: 20 }];
@@ -238,7 +238,7 @@ describe('cardSummary — the hold counts its parts', () => {
   it('Given 1 000 kg of raw resources and 2 FRAMEs, 1 CIRCUIT and 1 COIL in the hold, When summarised, Then cargoKg is 1 000 + 800 + 320 + 340 = 2 460', () => {
     const s = branch(6, (_s, sh) => {
       sh.cargo = { ice: 250, metal: 500, silicate: 200, rare: 50 };
-      sh.parts = { frame: 2, circuit: 1, coil: 1, core: 0 };
+      sh.parts = { frame: 2, circuit: 1, coil: 1, core: 0, drone: 0 };
     });
     expect(cardSummary(s, 20_000).cargoKg).toBe(2_460);
   });
@@ -246,7 +246,7 @@ describe('cardSummary — the hold counts its parts', () => {
   it('Given a hold of parts only, When summarised, Then cargoKg is their weight, not 0', () => {
     const s = branch(6, (_s, sh) => {
       sh.cargo = { ...ZERO_RES };
-      sh.parts = { frame: 2, circuit: 0, coil: 0, core: 0 };
+      sh.parts = { frame: 2, circuit: 0, coil: 0, core: 0, drone: 0 };
     });
     expect(cardSummary(s, 20_000).cargoKg).toBe(800);
   });

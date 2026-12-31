@@ -29,10 +29,13 @@
  *  - 2 (`SaveV2Schema`, sub-plan 6): format 1 plus the cargo action
  *    `jettison` (one resource, kg) and `ship.beamResource` (the resource the
  *    mining beam takes). Read only by `migrate`, before the lift.
- *  - 5 (`SaveV5Schema`, CURRENT, v5 sub-plan 3): format 4 plus `player.known`,
- *    what the drone has seen (gen/knowledge.ts). The action entries are format
- *    4's, unchanged. `Save` is format 5 — what the rest of the code means by
- *    "a save".
+ *  - 6 (`SaveV6Schema`, CURRENT, v5 sub-plan 4): format 5 plus `world.drones`
+ *    (the mine drones at work, ship/drone.ts), the part and recipe `drone` and
+ *    the journal source `drone`. `Save` is format 6 — what the rest of the code
+ *    means by "a save".
+ *  - 5 (`SaveV5Schema`, v5 sub-plan 3; read only by `migrate`): format 4 plus
+ *    `player.known`, what the drone has seen (gen/knowledge.ts). The action
+ *    entries are format 4's, unchanged.
  *  - 4 (`SaveV4Schema`, v5 sub-plan 2; read only by `migrate`): format 3 plus the part and
  *    recipe `core`, `world.sites`, the journal source `site` and the stamp
  *    `prices: 2` on a build paid at a price that has changed since format 3.
@@ -52,12 +55,14 @@
 // locale (~260 kB minified); `* as z` lets the bundler drop them.
 import * as z from 'zod';
 
+import { FIELDS_PER_BELT } from '@/gen/belt';
 import { SITE_ID, SITE_MARKS } from '@/gen/siteIds';
-import { PART_IDS, PRINT_IDS } from '@/ship/recipes';
+import { DRONE_ID } from '@/ship/drone';
+import { MAX_DRONES, PART_IDS, PRINT_IDS } from '@/ship/recipes';
 import { THING_IDS } from '@/ship/shipStats';
 import { shipConsistencyIssues } from './consistency';
 
-export const CURRENT_FORMAT = 5;
+export const CURRENT_FORMAT = 6;
 
 // --- primitives --------------------------------------------------------------
 
@@ -365,6 +370,11 @@ export const PRINT_IDS_V3 = [...PART_IDS_V3, 'cargo-bay', 'tank-section', 'beam-
 const THING_IDS_V3 = ['cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive'] as const;
 const PrintIdSchemaV3 = z.enum(PRINT_IDS_V3);
 
+/** Formats 4 and 5's ids, spelled out for the same reason. */
+const PART_IDS_V4 = ['frame', 'circuit', 'coil', 'core'] as const;
+const PRINT_IDS_V4 = [...PART_IDS_V4, 'cargo-bay', 'tank-section', 'beam-emitter', 'printer', 'jump-drive'] as const;
+const PrintIdSchemaV4 = z.enum(PRINT_IDS_V4);
+
 /** An integer of either sign (a checkpoint's net count). */
 const signedCount = z.number().int();
 
@@ -373,6 +383,13 @@ const BuildActionUnionV3 = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('build-start'), recipe: PrintIdSchemaV3 }),
   z.strictObject({ kind: z.literal('build-finish'), recipe: PrintIdSchemaV3 }),
   z.strictObject({ kind: z.literal('jettison-part'), part: z.enum(PART_IDS_V3), count: z.number().int().min(1) }),
+]);
+
+/** Formats 4 and 5's `BuildAction`. Frozen (R4). */
+const BuildActionUnionV4 = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('build-start'), recipe: PrintIdSchemaV4, prices: z.literal(2).optional() }),
+  z.strictObject({ kind: z.literal('build-finish'), recipe: PrintIdSchemaV4 }),
+  z.strictObject({ kind: z.literal('jettison-part'), part: z.enum(PART_IDS_V4), count: z.number().int().min(1) }),
 ]);
 
 /** Mirrors `BuildAction` (src/ship/cargo.ts). `count` is a whole number ≥ 1 (cargo.ts refuses anything else). */
@@ -435,6 +452,51 @@ const SiteRecordSchema = closed(
   }),
 );
 
+/** Formats 4 and 5's `SiteAction`. Frozen (R4). */
+const SiteActionSchemaV4 = closed(
+  z.strictObject({
+    site: siteIdSchema,
+    mark: SiteMarkSchema,
+    partsIn: closedRecord(PART_IDS_V4, count),
+    teaches: PrintIdSchemaV4.nullable(),
+  }),
+);
+
+/** Formats 4 and 5's action entries (read only by `migrate`, before its lift). Frozen (R4). */
+const ActionEntrySchemaV4 = z.discriminatedUnion('source', [
+  ...sharedEntries(CargoActionSchema),
+  entry(
+    'checkpoint',
+    z.strictObject({ ...CHECKPOINT_FIELDS, build: checkpointBuild(PART_IDS_V4, THING_IDS_V3, PRINT_IDS_V4).optional() }),
+  ),
+  entry('build', closed(z.strictObject({ action: closedUnion(BuildActionUnionV4, 'kind'), result: BuildResultSchema }))),
+  entry('site', SiteActionSchemaV4),
+]);
+
+// --- format 6: the mine drones (v5 sub-plan 4) --------------------------------
+
+/** Mirrors `DroneRecord` (src/ship/drone.ts). */
+const DroneRecordSchema = closed(
+  z.strictObject({
+    id: z.string().regex(DRONE_ID, 'expected drone:<1-4>'),
+    system: closed(z.strictObject({ id: z.string().min(1), seed: count, name: z.string() })),
+    field: count.max(FIELDS_PER_BELT - 1),
+    rock: count,
+    resource: ResourceSchema,
+    storeKg: amount,
+  }),
+);
+
+/** Mirrors `DroneAction` (src/ship/drone.ts). */
+const DroneActionSchema = closed(
+  z.strictObject({
+    act: z.enum(['place', 'haul', 'pack', 'work']),
+    drone: DroneRecordSchema,
+    mined: z.array(closed(z.strictObject({ id: asteroidId, kg: amount }))).readonly(),
+    kg: amount,
+  }),
+);
+
 /** Mirrors `SiteAction` (src/gen/siteIds.ts). */
 const SiteActionSchema = closed(
   z.strictObject({
@@ -445,10 +507,7 @@ const SiteActionSchema = closed(
   }),
 );
 
-/**
- * The current format's action entries: the save, the WAL and the journal. Formats 4 and 5
- * share them, and 4 is released: a change here needs its own copy for format 4 first (R4).
- */
+/** The current format's action entries: the save, the WAL and the journal. */
 export const ActionEntrySchema = z.discriminatedUnion('source', [
   ...sharedEntries(CargoActionSchema),
   entry('checkpoint', z.strictObject({ ...CHECKPOINT_FIELDS, build: checkpointBuild(PART_IDS, THING_IDS, PRINT_IDS).optional() })),
@@ -456,6 +515,8 @@ export const ActionEntrySchema = z.discriminatedUnion('source', [
   entry('build', closed(z.strictObject({ action: closedUnion(BuildActionUnion, 'kind'), result: BuildResultSchema }))),
   /** `site:action`. */
   entry('site', SiteActionSchema),
+  /** `drone:action`. */
+  entry('drone', DroneActionSchema),
 ]);
 
 /** Every source an action entry of this build can have (the WAL's test for a newer build's entry). */
@@ -618,19 +679,19 @@ const FORMAT_4 = {
     emergencyTimesUsed: count,
     beamResource: ResourceSchema,
     /** How many of each thing is installed (the five thing ids, all of them). */
-    installed: closedRecord(THING_IDS, count),
+    installed: closedRecord(THING_IDS_V3, count),
     /** The drive a v4 save inherits (the lift sets it); a new game has none. */
     inheritedDrive: z.boolean(),
     /** Whole parts in the hold (every part id, all of them). */
-    parts: closedRecord(PART_IDS, count),
+    parts: closedRecord(PART_IDS_V4, count),
     /** The printable recipes the ship knows: print ids, each once. */
-    knownRecipes: knownRecipes(PrintIdSchema),
+    knownRecipes: knownRecipes(PrintIdSchemaV4),
     /** The builds in the printers, in slot order. */
-    builds: z.array(savedBuild(PrintIdSchema)),
+    builds: z.array(savedBuild(PrintIdSchemaV4)),
   }),
   log: LogSchema,
   world: WorldSchemaV4,
-  actions: z.array(ActionEntrySchema),
+  actions: z.array(ActionEntrySchemaV4),
 };
 
 export const SaveV4Schema = z
@@ -646,12 +707,37 @@ const idList = z.array(z.string().min(1)).refine((l) => new Set(l).size === l.le
 /** Mirrors `Known` (src/gen/knowledge.ts). */
 const KnownSchema = closed(z.strictObject({ systems: idList, scanned: idList, landed: idList }));
 
-/** Format 5, the current one (v5 sub-plan 3): format 4 plus what the drone has seen. */
+const PlayerSchemaV5 = z.strictObject({ ...PlayerSchema.shape, known: KnownSchema });
+
+/** Format 5 (v5 sub-plan 3): format 4 plus what the drone has seen. Frozen (R4). */
 export const SaveV5Schema = z
+  .strictObject({ ...FORMAT_4, format: z.literal(5), player: PlayerSchemaV5 })
+  .refine(inOwnUniverse, otherUniverse())
+  .superRefine((s, ctx) => {
+    for (const message of shipConsistencyIssues(s.ship)) ctx.addIssue({ code: 'custom', message, path: ['ship'] });
+  });
+
+/** Format 6, the current one (v5 sub-plan 4): format 5 plus the mine drones at work. */
+export const SaveV6Schema = z
   .strictObject({
     ...FORMAT_4,
-    format: z.literal(5),
-    player: z.strictObject({ ...PlayerSchema.shape, known: KnownSchema }),
+    format: z.literal(6),
+    player: PlayerSchemaV5,
+    ship: z.strictObject({
+      ...FORMAT_4.ship.shape,
+      installed: closedRecord(THING_IDS, count),
+      parts: closedRecord(PART_IDS, count),
+      knownRecipes: knownRecipes(PrintIdSchema),
+      builds: z.array(savedBuild(PrintIdSchema)),
+    }),
+    world: z.strictObject({
+      ...WorldSchemaV4.shape,
+      drones: z
+        .array(DroneRecordSchema)
+        .max(MAX_DRONES)
+        .refine((l) => new Set(l.map((x) => x.id)).size === l.length, { message: 'a drone is there twice' }),
+    }),
+    actions: z.array(ActionEntrySchema),
   })
   .refine(inOwnUniverse, otherUniverse())
   .superRefine((s, ctx) => {
@@ -659,7 +745,7 @@ export const SaveV5Schema = z
   });
 
 /** A save in the current format: what the rest of the code means by "a save". */
-export type Save = z.infer<typeof SaveV5Schema>;
+export type Save = z.infer<typeof SaveV6Schema>;
 
 /** A format-4 save, as `SaveV4Schema` reads it. Only `migrate` (before its lift) and its tests deal in these. */
 export type SaveFormat4 = z.infer<typeof SaveV4Schema>;

@@ -40,9 +40,11 @@ import {
 
 import type { EngineContext, GameModule } from '@/core/Engine';
 import { shotOwnsScene } from '@/game/Shots';
+import type { Drones } from '@/game/Drones';
 import type { Sites } from '@/game/Sites';
 import type { WorldState } from '@/game/worldState';
 import type { StarSystemSpec } from '@/gen/types';
+import { MAX_DRONES } from '@/ship/recipes';
 import { keyLightAt } from './keyLight';
 
 /** How far a site is drawn, km. Its mast lamp is a point long before its hall is. */
@@ -202,6 +204,27 @@ export function padKit(): Kit {
   return k;
 }
 
+/** v5 sub-plan 4: a mine drone: a store of four tanks behind a ring, the beam's head at -y (towards its rock). */
+export function droneKit(): Kit {
+  const k = new Kit();
+  k.add(new CylinderGeometry(3.2, 2.2, 5, 10), HULL, [0, -4, 0]);
+  k.add(new ConeGeometry(1.5, 4, 8, 1, true), DARK, [0, -8.4, 0]);
+  k.add(new CylinderGeometry(0.7, 0.7, 0.8, 8), AMBER, [0, -7.4, 0], [0, 0, 0], 1);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + Math.PI / 4;
+    const x = Math.cos(a) * 3.4;
+    const z = Math.sin(a) * 3.4;
+    k.add(new CylinderGeometry(2.2, 2.2, 7, 10), i % 2 ? PANEL : HULL, [x, 3, z]);
+    k.add(new SphereGeometry(2.2, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), PANEL, [x, 6.5, z]);
+    k.bar(new Vector3(x, -1, z), new Vector3(x * 2.1, -6, z * 2.1), 0.3, MAST);
+  }
+  k.add(new CylinderGeometry(6, 6, 0.8, 16), RUST, [0, -0.8, 0]);
+  k.add(new BoxGeometry(12, 0.3, 4.4), PANEL, [12, 3, 0], [0.35, 0, 0]);
+  k.add(new BoxGeometry(12, 0.3, 4.4), PANEL, [-12, 3, 0], [0.35, 0, 0]);
+  k.bar(new Vector3(-7, 3, 0), new Vector3(7, 3, 0), 0.35, DARK);
+  return k.lamp(18.4, 3.4, 0, RED, 0.9, true).lamp(-18.4, 3.4, 0, WHITE, 0.9, true).lamp(0, 9.4, 0, AMBER, 1.1);
+}
+
 const SOLID_VERT = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
@@ -344,7 +367,9 @@ export class SiteModels implements GameModule {
   private readonly wreck = new Model('wreck', wreckKit(), this.sun, this.sunColor, this.time, this.px);
   private readonly outpost = new Model('outpost', outpostKit(), this.sun, this.sunColor, this.time, this.px);
   private readonly pad = new Model('pad', padKit(), this.sun, this.sunColor, this.time, this.px);
-  private readonly models = [this.wreck, this.outpost, this.pad];
+  /** v5 sub-plan 4: one per mine drone there can be. */
+  private readonly drones = Array.from({ length: MAX_DRONES }, (_, i) => new Model(`drone-${i + 1}`, droneKit(), this.sun, this.sunColor, this.time, this.px));
+  private readonly models = [this.wreck, this.outpost, this.pad, ...this.drones];
   private readonly up = new Vector3();
   private readonly p = new Vector3();
   private readonly unspin = new Quaternion();
@@ -354,6 +379,7 @@ export class SiteModels implements GameModule {
       readonly universe: SiteModelsWorld;
       readonly sites: Pick<Sites, 'all' | 'siteWorld' | 'padWorld'>;
       readonly worldState: Pick<WorldState, 'siteHas'>;
+      readonly drones?: Pick<Drones, 'shown'>;
     },
   ) {}
 
@@ -381,6 +407,17 @@ export class SiteModels implements GameModule {
       this.up.set(Math.sin(w.seed % 97), Math.cos(w.seed % 89), Math.sin(w.seed % 83)).normalize();
       this.wreck.root.quaternion.setFromAxisAngle(this.up, (w.seed % 628) / 100 + ((u.orbitSeconds * 0.01) % (Math.PI * 2)));
       this.wreck.light(1, worldState.siteHas(w.id, 'salvaged') ? 0 : 1);
+    }
+
+    const out = this.o.drones?.shown ?? [];
+    for (let i = 0; i < out.length && i < this.drones.length; i++) {
+      const d = out[i]!;
+      if (!(d.world.distanceTo(ship) < DRAW_KM)) continue;
+      const m = this.drones[i]!;
+      m.at.copy(d.world);
+      m.root.quaternion.setFromUnitVectors(UP, this.up.copy(d.out));
+      m.root.visible = true;
+      m.light(1, d.working ? 1 : 0.35);
     }
 
     const b = u.shipParent;

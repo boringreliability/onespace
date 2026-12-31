@@ -27,6 +27,7 @@
 
 import { Vector3 } from 'three';
 
+import type { Drones } from '@/game/Drones';
 import type { Knowledge } from '@/game/Knowledge';
 import type { ShipLog } from '@/game/Log';
 import type { SavedBuild } from '@/game/Printer';
@@ -82,6 +83,12 @@ export interface SaveWorld {
    * (older tests).
    */
   readonly knowledge?: Pick<Knowledge, 'snapshot' | 'restore'>;
+  /**
+   * [v5] The mine drones at work (format 6): `book` puts what they have mined
+   * in the journal before it is read; saved as `world.drones`, put back on
+   * every load. Absent: the previous save's (older tests).
+   */
+  readonly drones?: Pick<Drones, 'book' | 'count' | 'snapshot' | 'restore'>;
 }
 
 /** The beam's resource when nothing has chosen one (a new game; format 1's lift says the same). */
@@ -276,6 +283,7 @@ export function buildSave(w: SaveWorld, prev: Save | null): Save {
 
   // The books: announce cruise's pending leg, then book what is left as thrust.
   w.cruise?.flushLeg();
+  w.drones?.book();
   w.journal.settleThrust(tank ? tank.massKg : null, tank ? OPENING_TANK_KG : 0);
   // Final review I1: read the pending entries without removing them; the
   // journal is drained only once the save exists, so a throw below keeps them
@@ -318,7 +326,7 @@ export function buildSave(w: SaveWorld, prev: Save | null): Save {
       builds: fit.builds,
     },
     log: { time: log.time, entries: log.entries.map((e) => ({ ...e, body: [...e.body] })) },
-    world: { universeId, entries: aggregateMined(w.worldState.entries()), sites: w.worldState.siteRecords().map((s) => ({ id: s.id, marks: [...s.marks] })) },
+    world: { universeId, entries: aggregateMined(w.worldState.entries()), sites: w.worldState.siteRecords().map((s) => ({ id: s.id, marks: [...s.marks] })), drones: w.drones?.snapshot() ?? structuredClone(prev?.world.drones ?? []) },
     actions,
   };
   // Last step: the save is built, so what it holds leaves the journal now.
@@ -377,6 +385,7 @@ export function applySave(w: SaveWorld, s: Save, opts: ApplyOptions = {}): boole
   w.emergency.timesUsed = s.ship.emergencyTimesUsed;
   w.setBeamResource?.(s.ship.beamResource);
   w.worldState.restore(s.world.entries, s.world.sites);
+  w.drones?.restore(s.world.drones);
   w.knowledge?.restore(p.known);
   // R6: after the Universe restore, so its ARRIVED visit is overwritten.
   w.shipLog.importState(s.log);

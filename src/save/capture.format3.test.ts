@@ -20,7 +20,7 @@
  *
  * Runs against a REAL Universe (as capture.test.ts) with a real Printer on
  * the Universe's own play clock, ShipState and hold. Fields of format 3 are
- * reached through local types; SaveV5Schema through the schema module.
+ * reached through local types; SaveV6Schema through the schema module.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -159,8 +159,8 @@ const playSecondsOf = (s: Save): number => {
 };
 
 function expectValidV4(s: Save): void {
-  const v4 = (schemaModule as unknown as { SaveV5Schema?: { safeParse(x: unknown): { success: boolean; error?: { issues: unknown[] } } } }).SaveV5Schema;
-  if (!v4) throw new Error('src/save/schema.ts does not export SaveV5Schema yet');
+  const v4 = (schemaModule as unknown as { SaveV6Schema?: { safeParse(x: unknown): { success: boolean; error?: { issues: unknown[] } } } }).SaveV6Schema;
+  if (!v4) throw new Error('src/save/schema.ts does not export SaveV6Schema yet');
   const p = v4.safeParse(JSON.parse(JSON.stringify(s)));
   expect(p.success, JSON.stringify(p.error?.issues ?? [])).toBe(true);
 }
@@ -187,7 +187,7 @@ describe('round trip with a fitted ship (Review Focus 7)', () => {
     // The preconditions: the live ship is as described, nothing clipped yet.
     expect(a.u.cargo.capacityKg).toBe(16_000);
     expect(a.u.cargo.snapshot()).toEqual({ ice: 4_000, metal: 4_000, silicate: 1_600, rare: 400 });
-    expect(a.u.cargo.partsSnapshot()).toEqual({ frame: 2, circuit: 0, coil: 0, core: 0 });
+    expect(a.u.cargo.partsSnapshot()).toEqual({ frame: 2, circuit: 0, coil: 0, core: 0, drone: 0 });
     expect(tank.snapshot()).toEqual({ massKg: 22_000, capacityLossFrac: 0.08 });
     expect(a.printer.snapshot()).toEqual([{ recipe: 'frame', remainingS: 20 }]);
     const s = buildSave(a.w, null);
@@ -195,14 +195,14 @@ describe('round trip with a fitted ship (Review Focus 7)', () => {
     return s;
   }
 
-  it('Given a fitted ship, When buildSave, Then the save holds the fit, the parts, the known recipes, the build and the play clock, and is a valid format 5 save', () => {
+  it('Given a fitted ship, When buildSave, Then the save holds the fit, the parts, the known recipes, the build and the play clock, and is a valid format 6 save', () => {
     const s = fitted();
-    expect(s.format).toBe(5);
+    expect(s.format).toBe(6);
     expect(playSecondsOf(s)).toBe(1_234.5);
     const sh = ship3(s);
     expect(sh.installed).toEqual({ ...NOTHING, 'cargo-bay': 2, 'tank-section': 1 });
     expect(sh.inheritedDrive).toBe(true);
-    expect(sh.parts).toEqual({ frame: 2, circuit: 0, coil: 0, core: 0 });
+    expect(sh.parts).toEqual({ frame: 2, circuit: 0, coil: 0, core: 0, drone: 0 });
     expect(sh.knownRecipes).toEqual(PRINT_IDS.filter((id) => id !== 'core'));
     expect(sh.builds).toEqual([{ recipe: 'frame', remainingS: 20 }]);
     expect(s.ship.cargo).toEqual({ ice: 4_000, metal: 4_000, silicate: 1_600, rare: 400 });
@@ -217,7 +217,7 @@ describe('round trip with a fitted ship (Review Focus 7)', () => {
     expect(b.u.ship.inheritedDrive).toBe(true);
     expect(b.u.cargo.capacityKg).toBe(16_000);
     expect(b.u.cargo.snapshot()).toEqual({ ice: 4_000, metal: 4_000, silicate: 1_600, rare: 400 });
-    expect(b.u.cargo.partsSnapshot()).toEqual({ frame: 2, circuit: 0, coil: 0, core: 0 });
+    expect(b.u.cargo.partsSnapshot()).toEqual({ frame: 2, circuit: 0, coil: 0, core: 0, drone: 0 });
     expect(b.u.flight.propellant!.snapshot()).toEqual({ massKg: 22_000, capacityLossFrac: 0.08 });
     expect(b.u.playSeconds).toBe(1_234.5);
     expect(b.printer.snapshot()).toEqual([{ recipe: 'frame', remainingS: 20 }]);
@@ -261,7 +261,7 @@ describe('round trip of what the sites gave (v5 sub-plan 2, format 4)', () => {
     expect(applySave(b.w, throughStorage(s))).toBe(true);
     expect(b.bare.worldState.siteRecords()).toEqual(sites);
     expect(b.u.ship.knows('core')).toBe(true);
-    expect(b.u.cargo.partsSnapshot()).toEqual({ frame: 2, circuit: 0, coil: 0, core: 1 });
+    expect(b.u.cargo.partsSnapshot()).toEqual({ frame: 2, circuit: 0, coil: 0, core: 1, drone: 0 });
   });
 });
 
@@ -361,6 +361,7 @@ describe('a v4 (format 2) save loads as the ship it was (Review Focus 1)', () =>
     delete v2.savedAt.playSeconds;
     for (const k of ['installed', 'inheritedDrive', 'parts', 'knownRecipes', 'builds']) delete v2.ship[k];
     delete v2.world.sites;
+    delete v2.world.drones;
     delete (v2 as unknown as { player: { known?: unknown } }).player.known;
     const m = migrate(JSON.parse(JSON.stringify(v2)));
     expect(m.ok).toBe(true);
@@ -378,7 +379,7 @@ describe('a v4 (format 2) save loads as the ship it was (Review Focus 1)', () =>
     expect(b.u.ship.inheritedDrive).toBe(true);
     expect(b.u.ship.stats.hasJumpDrive).toBe(true);
     expect(b.u.ship.known).toEqual(PRINT_IDS.filter((id) => id !== 'core'));
-    expect(b.u.cargo.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0 });
+    expect(b.u.cargo.partsSnapshot()).toEqual({ frame: 0, circuit: 0, coil: 0, core: 0, drone: 0 });
     expect(b.u.cargo.capacityKg).toBe(8_000);
     expect(b.printer.snapshot()).toEqual([]);
     expect(b.u.playSeconds).toBe(0);

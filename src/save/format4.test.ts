@@ -26,14 +26,14 @@ import v2long from './fixtures/v2-long-checkpoint.json';
 import { memoryStore } from './memoryStore';
 import { migrate } from './migrate';
 import { replay, zeroState } from './replay';
-import { PRINT_IDS_V3, SaveV3Schema, SaveV5Schema, type ActionEntry, type Save } from './schema';
+import { PRINT_IDS_V3, SaveV3Schema, SaveV6Schema, type ActionEntry, type Save } from './schema';
 import { createWal } from './wal';
 import { knownInFixture } from './testing/currentSave';
 
 const WRECK = 'wreck:sys-fyss:0';
 const OUTPOST = 'outpost:sys-fyss:0';
 const NOTHING = { 'cargo-bay': 0, 'tank-section': 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 };
-const NO_PARTS = { frame: 0, circuit: 0, coil: 0, core: 0 };
+const NO_PARTS = { frame: 0, circuit: 0, coil: 0, core: 0, drone: 0 };
 const NO_RES = { ice: 0, metal: 0, silicate: 0, rare: 0 };
 const at = { wallMs: 1762894760000, orbitSeconds: 8995 };
 
@@ -102,7 +102,7 @@ function lift(raw: Raw3): Save {
   return r.save;
 }
 
-/** A format 5 save of a stranded ship, as this build writes it. */
+/** A format 6 save of a stranded ship, as this build writes it. */
 function save4(parts: Partial<Record<PartId, number>> = {}): Save {
   const s = lift(raw3());
   s.ship.parts = { ...NO_PARTS, ...parts };
@@ -112,7 +112,7 @@ function save4(parts: Partial<Record<PartId, number>> = {}): Save {
 function expectValid(s: Save): void {
   const r = migrate(JSON.parse(JSON.stringify(s)));
   expect(r.ok, r.ok ? '' : `${r.reason}: ${r.issues.join('; ')}`).toBe(true);
-  expect(r.ok && r.migratedFrom).toBe(5);
+  expect(r.ok && r.migratedFrom).toBe(6);
 }
 
 const OK = { ok: true, partsOut: 0, kgOut: 0 };
@@ -143,10 +143,10 @@ async function boot(stored: unknown, entries: ActionEntry[]): Promise<Save> {
   return r.save;
 }
 
-describe('formats 2 and 3 are lifted to format 5 (S8, B9)', () => {
+describe('formats 2 and 3 are lifted to format 6 (S8, B9)', () => {
   it('Given the v2 golden save (a v4 ship), When lifted, Then it keeps its inherited drive, has no CORE, does not know it, and no site was visited', () => {
     const s = lift(structuredClone(v2golden) as unknown as Raw3);
-    expect(s.format).toBe(5);
+    expect(s.format).toBe(6);
     expect(s.ship.inheritedDrive).toBe(true);
     expect(s.ship.parts).toEqual(NO_PARTS);
     expect(s.ship.knownRecipes).not.toContain('core');
@@ -157,13 +157,13 @@ describe('formats 2 and 3 are lifted to format 5 (S8, B9)', () => {
   it('Given a format 3 save without a drive, holding parts, When lifted, Then only the new fields differ: core 0, CORE not known, sites [], what its log remembers', () => {
     const raw = raw3({ frame: 6, circuit: 4, coil: 3 });
     const s = lift(raw);
-    expect(s.ship.knownRecipes).toEqual([...PRINT_IDS_V3]);
+    expect(s.ship.knownRecipes).toEqual(PRINT_IDS.filter((id) => id !== 'core'));
     expect(s).toEqual({
       ...raw,
-      format: 5,
+      format: 6,
       player: { ...(raw as unknown as { player: object }).player, known: knownInFixture() },
-      ship: { ...raw.ship, parts: { frame: 6, circuit: 4, coil: 3, core: 0 } },
-      world: { ...raw.world, sites: [] },
+      ship: { ...raw.ship, parts: { frame: 6, circuit: 4, coil: 3, core: 0, drone: 0 }, knownRecipes: PRINT_IDS.filter((id) => id !== 'core') },
+      world: { ...raw.world, sites: [], drones: [] },
     });
   });
 
@@ -176,7 +176,7 @@ describe('formats 2 and 3 are lifted to format 5 (S8, B9)', () => {
     expectValid(s);
   });
 
-  it('Given a format 3 save whose checkpoint has a build field, When lifted, Then its nets get core 0 and nothing else in the log changes', () => {
+  it('Given a format 3 save whose checkpoint has a build field, When lifted, Then its nets get core 0 and drone 0 and nothing else in the log changes', () => {
     const raw = raw3({}, v2long);
     const build = {
       partsNet: { frame: -1, circuit: 0, coil: 2 },
@@ -189,8 +189,8 @@ describe('formats 2 and 3 are lifted to format 5 (S8, B9)', () => {
     const s = lift(raw);
     expect((s.actions[0]!.payload as Record<string, unknown>).build).toEqual({
       ...build,
-      partsNet: { ...build.partsNet, core: 0 },
-      buildingNet: { ...build.buildingNet, core: 0 },
+      partsNet: { ...build.partsNet, core: 0, drone: 0 },
+      buildingNet: { ...build.buildingNet, core: 0, drone: 0 },
     });
     expect(s.actions.slice(1)).toEqual(raw.actions.slice(1));
     expectValid(s);
@@ -214,10 +214,10 @@ describe('formats 2 and 3 are lifted to format 5 (S8, B9)', () => {
 });
 
 describe('a JUMP DRIVE is paid at the price of its day (S8)', () => {
-  const HOLD = { frame: 6, circuit: 4, coil: 4, core: 1 };
+  const HOLD = { frame: 6, circuit: 4, coil: 4, core: 1, drone: 0 };
   const cases = [
-    ['without a stamp', undefined, { frame: 0, circuit: 0, coil: 0, core: 1 }],
-    ['with prices: 2', 2, { frame: 0, circuit: 4, coil: 0, core: 0 }],
+    ['without a stamp', undefined, { frame: 0, circuit: 0, coil: 0, core: 1, drone: 0 }],
+    ['with prices: 2', 2, { frame: 0, circuit: 4, coil: 0, core: 0, drone: 0 }],
   ] as const;
 
   for (const [name, prices, left] of cases) {
@@ -236,7 +236,7 @@ describe('a JUMP DRIVE is paid at the price of its day (S8)', () => {
 
   it('Given a stored format 3 save and its unstamped build-start in the WAL (the game was updated in between), When booted, Then the former price is paid once and the drive is in the printer', async () => {
     const s = await boot(raw3({ frame: 7, circuit: 4, coil: 4 }), [driveStart(16)]);
-    expect(s.ship.parts).toEqual({ frame: 1, circuit: 0, coil: 0, core: 0 });
+    expect(s.ship.parts).toEqual({ frame: 1, circuit: 0, coil: 0, core: 0, drone: 0 });
     expect(s.ship.builds).toEqual([{ recipe: 'jump-drive', remainingS: 600 }]);
   });
 
@@ -276,7 +276,7 @@ describe('a site entry in the journal and the WAL', () => {
 
   it('Given a wreck emptied and an outpost read only in the WAL, When booted, Then the parts are aboard, the marks are set and CORE is known', async () => {
     const s = await boot(save4({ frame: 1 }), [SALVAGED(16), LEARNED(17)]);
-    expect(s.ship.parts).toEqual({ frame: 3, circuit: 1, coil: 0, core: 0 });
+    expect(s.ship.parts).toEqual({ frame: 3, circuit: 1, coil: 0, core: 0, drone: 0 });
     expect(s.world.sites).toEqual([
       { id: WRECK, marks: ['salvaged'] },
       { id: OUTPOST, marks: ['learned'] },
@@ -306,7 +306,7 @@ describe('a site entry in the journal and the WAL', () => {
   it('Given parts from a wreck and a drive paid at each price, When the log is compacted at every cut, Then its replay is that of the whole log', () => {
     const all = [SALVAGED(1), driveStart(2), driveStart(3, 2), LEARNED(4), SALVAGED(5)];
     const full = replay(zeroState(), all);
-    expect(full.parts, 'precondition: both prices and both finds count').toEqual({ frame: 4 - 12, circuit: 2 - 4, coil: -8, core: -1 });
+    expect(full.parts, 'precondition: both prices and both finds count').toEqual({ frame: 4 - 12, circuit: 2 - 4, coil: -8, core: -1, drone: 0 });
     for (let keep = 1; keep <= all.length; keep++) {
       expect(replay(zeroState(), compactEntries(all, keep)).parts, `keep ${keep}`).toEqual(full.parts);
     }
@@ -367,12 +367,12 @@ describe('save format 4 — the schema', () => {
     return s;
   }
 
-  it('Given a format 5 save with all of it, When it goes through JSON and migrate, Then it comes back unchanged, from format 5', () => {
+  it('Given a format 6 save with all of it, When it goes through JSON and migrate, Then it comes back unchanged, from format 6', () => {
     const s = full();
     const r = migrate(JSON.parse(JSON.stringify(s)));
     expect(r.ok, r.ok ? '' : r.issues.join('; ')).toBe(true);
     if (!r.ok) return;
-    expect(r.migratedFrom).toBe(5);
+    expect(r.migratedFrom).toBe(6);
     expect(r.save).toEqual(s);
   });
 
@@ -400,16 +400,16 @@ describe('save format 4 — the schema', () => {
     ['a CORE build above its 120 s (consistency)', (s) => ((s.ship as Record<string, unknown>).builds = [{ recipe: 'core', remainingS: 121 }])],
   ];
 
-  it.each(BAD)('Given a format 5 save with %s, When migrated, Then invalid', (_name, mutate) => {
+  it.each(BAD)('Given a format 6 save with %s, When migrated, Then invalid', (_name, mutate) => {
     const s = structuredClone(full()) as unknown as Loose;
     mutate(s);
     const r = migrate(s);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason, r.issues.join('; ')).toBe('invalid');
-    expect(SaveV5Schema.safeParse(s).success).toBe(false);
+    expect(SaveV6Schema.safeParse(s).success).toBe(false);
   });
 
-  it('Given a format 5 save without sites, When migrated, Then invalid', () => {
+  it('Given a format 6 save without sites, When migrated, Then invalid', () => {
     const s = full() as unknown as { world: Record<string, unknown> };
     delete s.world.sites;
     const r = migrate(s);

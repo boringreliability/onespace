@@ -12,12 +12,14 @@
  */
 
 import type { Resource } from '@/gen/belt';
-import { ITEM_NAME, PART_IDS, PRINT_IDS, partWeightKg, recipe, type PartId, type PrintId, type Recipe } from './recipes';
+import { ITEM_NAME, MAX_DRONES, PART_IDS, PRINT_IDS, partWeightKg, recipe, type PartId, type PrintId, type Recipe } from './recipes';
 import type { Installed } from './shipStats';
 
 export type BuildRefusal =
   | { reason: 'unknown' }
   | { reason: 'cap' }
+  /** v5 sub-plan 4: MAX_DRONES drones exist. */
+  | { reason: 'fleet' }
   | { reason: 'need'; item: Resource | PartId }
   | { reason: 'hold-full' }
   | { reason: 'printer-busy' };
@@ -38,6 +40,8 @@ export interface RefusalInput {
   building: readonly PrintId[];
   printers: number;
   hold: HoldView;
+  /** v5 sub-plan 4: mine drones at work outside the ship. Absent: none. */
+  dronesOut?: number;
 }
 
 /** A whitelist: only the eight print ids, compared by value (never a property lookup). */
@@ -63,6 +67,7 @@ export function isBuildRefusal(x: unknown): x is BuildRefusal {
   switch (reason) {
     case 'unknown':
     case 'cap':
+    case 'fleet':
     case 'hold-full':
     case 'printer-busy':
       return true;
@@ -103,7 +108,7 @@ function countOf(list: readonly PrintId[], id: PrintId): number {
 
 /**
  * Why `id` may not start now, or null if it may. In the order: unknown → cap
- * (installed ≥ the cap; an inherited drive is the JUMP DRIVE cap reached) →
+ * (installed ≥ the cap; an inherited drive is the JUMP DRIVE cap reached; MAX_DRONES drones: `fleet`) →
  * need (the first item of the price the hold lacks) → hold-full (a part with
  * no room after the payment; a part already in a printer reserves none) →
  * printer-busy (no free slot, or the thing's last allowed copy is in a
@@ -119,6 +124,11 @@ export function buildRefusal(s: RefusalInput): BuildRefusal | null {
     have = s.installed[r.result.thing];
     if (r.result.thing === 'jump-drive' && s.inheritedDrive) return { reason: 'cap' };
     if (r.cap !== null && have >= r.cap) return { reason: 'cap' };
+  }
+
+  // Counted in one place: a drone at work, in the hold or in a printer is a drone.
+  if (id === 'drone' && s.hold.parts('drone') + countOf(s.building, id) + (s.dronesOut ?? 0) >= MAX_DRONES) {
+    return { reason: 'fleet' };
   }
 
   const missing = firstMissing(r.cost, s.hold);
@@ -140,6 +150,8 @@ export function refusalText(r: BuildRefusal): string {
   switch (r.reason) {
     case 'cap':
       return 'BUILT';
+    case 'fleet':
+      return `${MAX_DRONES} DRONES AT MOST`;
     case 'need':
       return `NEED ${ITEM_NAME[r.item]}`;
     case 'hold-full':

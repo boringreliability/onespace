@@ -27,6 +27,8 @@
  *    the parts too; its `kgOut` (the whole hold, parts included) is never
  *    subtracted from anything;
  *  - site (format 4): the parts found there go in the hold;
+ *  - drone (format 6): what it took from the rocks since its last entry; a haul adds `kg` to the
+ *    hold, a place takes the drone out of the parts, a pack puts it back;
  *  - checkpoint: its net effects are added (`build`: absent = zero).
  *
  * Nothing is clamped: the deltas were measured on the real tank and hold.
@@ -236,6 +238,15 @@ export function applyEntry(s: ReplayState, e: ActionEntry): void {
       // The marks are the world's (`world.sites`); only the parts move the ship.
       const b = books(s);
       for (const id of PART_IDS) b.parts[id] += e.payload.partsIn[id];
+      break;
+    }
+    case 'drone': {
+      // What it took leaves the rocks; its store is the world's (`world.drones`), the hold's share and the part are the ship's.
+      const { act, drone, mined, kg } = e.payload;
+      for (const m of mined) deplete(s, m.id)[drone.resource] += m.kg;
+      if (act === 'haul') s.cargo[drone.resource] += kg;
+      if (act === 'place') books(s).parts.drone -= 1;
+      if (act === 'pack') books(s).parts.drone += 1;
       break;
     }
     case 'mined':

@@ -24,10 +24,11 @@ import type { SavedBuild } from '@/game/Printer';
 import { WorldState, type MinedEntry, type SiteRecord } from '@/game/worldState';
 import type { PlanetSpec, ScanResult, StarSystemSpec } from '@/gen/types';
 import { Cargo, CARGO_CAPACITY_KG, applyCargoAction, type BuildAction, type BuildResult, type CargoAction, type CargoResult } from '@/ship/cargo';
+import type { DroneRecord } from '@/ship/drone';
 import { PROBE_TANK_CAPACITY_KG, Propellant } from '@/ship/propellant';
 import { applyAction, type PropellantAction } from '@/ship/travelCost';
 
-import { ActionEntrySchema, LogEntrySchema, LogSchema, MinedEntrySchema, SaveV4Schema } from './schema';
+import { ActionEntrySchema, LogEntrySchema, LogSchema, MinedEntrySchema, SaveV6Schema } from './schema';
 
 // --- 1. type level -----------------------------------------------------------
 
@@ -52,10 +53,13 @@ export type DriftGuards = [
   Assert<Extends<BuildAction, PayloadIn<'build'>['action']>>,
   Assert<Extends<BuildResult, PayloadIn<'build'>['result']>>,
   Assert<Extends<GameEvents['build:action'], PayloadIn<'build'>>>,
-  Assert<Extends<SavedBuild, z.input<typeof SaveV4Schema>['ship']['builds'][number]>>,
+  Assert<Extends<SavedBuild, z.input<typeof SaveV6Schema>['ship']['builds'][number]>>,
   // v5 sub-plan 2 (format 4): the site source and the site records.
   Assert<Extends<GameEvents['site:action'], PayloadIn<'site'>>>,
-  Assert<Extends<SiteRecord, z.input<typeof SaveV4Schema>['world']['sites'][number]>>,
+  // v5 sub-plan 4 (format 6): the drone source and the drones at work.
+  Assert<Extends<GameEvents['drone:action'], PayloadIn<'drone'>>>,
+  Assert<Extends<DroneRecord, z.input<typeof SaveV6Schema>['world']['drones'][number]>>,
+  Assert<Extends<SiteRecord, z.input<typeof SaveV6Schema>['world']['sites'][number]>>,
 ];
 
 // --- 2. runtime ---------------------------------------------------------------

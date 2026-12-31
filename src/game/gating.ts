@@ -63,6 +63,8 @@ export const MODULE_MODES: Readonly<Record<string, readonly Mode[]>> = {
   // v5 sub-plan 2: which wrecks and outposts are known, and how they look.
   sites: FLIGHT,
   'site-models': FLIGHT,
+  // v5 sub-plan 4: the mine drones work whenever play time passes (it passes only in flight).
+  drones: FLIGHT,
   // v4 sub-plan 2: B/U/N only in flight (never mid-chart); leaving flight aborts.
   mining: ['flight'],
   // v4 sub-plan 5: the HUD's action rows read Mining every frame, so the feed

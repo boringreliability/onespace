@@ -27,11 +27,11 @@ function s3(o: { tankSections?: number; massKg: number; loss?: number; cargo?: R
     cargo: { ice: 0, metal: 0, silicate: 0, rare: 0, ...o.cargo },
     installed: { 'cargo-bay': 0, 'tank-section': o.tankSections ?? 0, 'beam-emitter': 0, printer: 0, 'jump-drive': 0 },
     inheritedDrive: true,
-    parts: { frame: 0, circuit: 0, coil: 0, core: 0, ...o.parts },
+    parts: { frame: 0, circuit: 0, coil: 0, core: 0, drone: 0, ...o.parts },
     knownRecipes: [...PRINT_IDS],
     builds: [],
   };
-  s.world = { ...s.world, sites: [] };
+  s.world = { ...s.world, sites: [], drones: [] };
   return s as unknown as Save;
 }
 

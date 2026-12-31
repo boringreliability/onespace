@@ -1,7 +1,7 @@
 /**
  * Migration: the only door a stored save comes through (v4 sub-plan 3; the
  * first real upgrade, format 1 → 2: sub-plan 6; format 2 → 3: v5 sub-plan 1; 3 → 4: v5
- * sub-plan 2; 4 → 5: v5 sub-plan 3).
+ * sub-plan 2; 4 → 5: v5 sub-plan 3; 5 → 6: v5 sub-plan 4).
  *
  * Two rules, both silent when broken:
  *  - `migrate` never throws. A bad save on boot is a message, not a crash.
@@ -18,7 +18,7 @@
  *  3. The checked raw body is lifted one format at a time by `UPGRADES[F]`,
  *     `UPGRADES[F + 1]`, … up to CURRENT_FORMAT. A step builds a new object (it
  *     never writes into its input) and changes only what its format changed.
- *  4. The lifted body is parsed with the current schema (`SaveV5Schema`); that
+ *  4. The lifted body is parsed with the current schema (`SaveV6Schema`); that
  *     is what comes back. Parsed once from the raw values, so a quaternion is
  *     normalised once, as it always was. A failure here is an upgrade step
  *     that produced a bad save: `invalid`. (A save already in the current
@@ -36,6 +36,7 @@
 import type { z } from 'zod';
 
 import { knownFromLog } from '@/gen/knowledge';
+import { PRINT_IDS } from '@/ship/recipes';
 import { THING_IDS } from '@/ship/shipStats';
 import {
   CURRENT_FORMAT,
@@ -47,6 +48,7 @@ import {
   SaveV3Schema,
   SaveV4Schema,
   SaveV5Schema,
+  SaveV6Schema,
   type Save,
 } from './schema';
 
@@ -58,7 +60,7 @@ type Raw = Record<string, unknown>;
 
 /**
  * The schema each readable format is checked against BEFORE it is lifted
- * (step 2). The entry for CURRENT_FORMAT must be SaveV5Schema (migrate.ts
+ * (step 2). The entry for CURRENT_FORMAT must be SaveV6Schema (migrate.ts
  * returns its output as a `Save`).
  */
 const SCHEMAS: Readonly<Record<number, z.ZodType>> = {
@@ -67,6 +69,7 @@ const SCHEMAS: Readonly<Record<number, z.ZodType>> = {
   3: SaveV3Schema,
   4: SaveV4Schema,
   5: SaveV5Schema,
+  6: SaveV6Schema,
 };
 
 /** `{ id: 0 }` for every id, a fresh object each call. */
@@ -143,7 +146,39 @@ const UPGRADES: Readonly<Record<number, (raw: Raw) => Raw>> = {
     const { entries } = raw.log as { entries: Array<{ key: string; kind: string }> };
     return { ...raw, format: 5, player: { ...player, known: knownFromLog(entries, player.system.id) } };
   },
+  /**
+   * 5 → 6 (v5 sub-plan 4): no mine drone anywhere, and the recipe is known, as
+   * in a new game. The new part and recipe stand at zero wherever a log counts
+   * them (`liftEntry5`).
+   */
+  5: (raw) => {
+    const ship = raw.ship as Raw & { knownRecipes: string[] };
+    return {
+      ...raw,
+      format: 6,
+      ship: { ...ship, parts: { ...(ship.parts as Raw), drone: 0 }, knownRecipes: PRINT_IDS.filter((id) => id === 'drone' || ship.knownRecipes.includes(id)) },
+      world: { ...(raw.world as Raw), drones: [] },
+      actions: (raw.actions as Raw[]).map((a) => liftEntry5(a) as Raw),
+    };
+  },
 };
+
+/**
+ * One action entry of format 4 or 5 as format 6 writes it: the counts per part
+ * and recipe get the new id at zero. Anything else comes back as it is. The WAL
+ * asks too: its entries carry no format, and one written just before an update
+ * (parts out of a wreck) must not be lost for want of a zero.
+ */
+export function liftEntry5(e: unknown): unknown {
+  if (!isRecord(e) || !isRecord(e.payload)) return e;
+  const p = e.payload;
+  const withDrone = (counts: unknown): unknown => (isRecord(counts) && !Object.hasOwn(counts, 'drone') ? { ...counts, drone: 0 } : counts);
+  if (e.source === 'site') return { ...e, payload: { ...p, partsIn: withDrone(p.partsIn) } };
+  if (e.source === 'checkpoint' && isRecord(p.build)) {
+    return { ...e, payload: { ...p, build: { ...p.build, partsNet: withDrone(p.build.partsNet), buildingNet: withDrone(p.build.buildingNet) } } };
+  }
+  return e;
+}
 
 /** The oldest format we can read. */
 const OLDEST_FORMAT = 1;
@@ -184,7 +219,7 @@ export function migrate(raw: unknown): MigrateResult {
       const onlyExtraKeys = checked.error.issues.every((i) => i.code === 'unrecognized_keys');
       return { ok: false, reason: onlyExtraKeys ? 'newer-build' : 'invalid', issues: describeIssues(checked.error) };
     }
-    // Already current: SCHEMAS[CURRENT_FORMAT] is SaveV5Schema, so this IS step 4.
+    // Already current: SCHEMAS[CURRENT_FORMAT] is SaveV6Schema, so this IS step 4.
     if (format === CURRENT_FORMAT) return { ok: true, save: checked.data as Save, migratedFrom: format };
 
     // 3. Lifted from the raw values (each step copies; `raw` stays as it was).
@@ -196,7 +231,7 @@ export function migrate(raw: unknown): MigrateResult {
     }
 
     // 4. Parsed once as the current format.
-    const parsed = SaveV5Schema.safeParse(data);
+    const parsed = SaveV6Schema.safeParse(data);
     if (!parsed.success) return { ok: false, reason: 'invalid', issues: describeIssues(parsed.error) };
     return { ok: true, save: parsed.data, migratedFrom: format };
   } catch (e) {
